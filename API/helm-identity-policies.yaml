@@ -16,13 +16,20 @@ spec:
       resources:
       - rolebindings
   validations:
-  - expression: namespaceObject != null && has(namespaceObject.metadata.labels) &&
+  - expression: (namespaceObject != null && has(namespaceObject.metadata.labels) &&
       'platform-client' in namespaceObject.metadata.labels && namespaceObject.metadata.labels['platform-client']
       == 'true' && object.metadata.name == 'platform-helm-deployer' && object.roleRef.apiGroup
       == 'rbac.authorization.k8s.io' && object.roleRef.kind == 'ClusterRole' && object.roleRef.name
       == 'platform-helm-deployer' && has(object.subjects) && size(object.subjects)
       == 1 && object.subjects.all(s, s.kind == 'ServiceAccount' && s.name == 'platform-helm-deployer'
-      && has(s.namespace) && s.namespace == request.namespace)
+      && has(s.namespace) && s.namespace == request.namespace)) || (namespaceObject
+      != null && has(namespaceObject.metadata.labels) && 'platform-client' in namespaceObject.metadata.labels
+      && namespaceObject.metadata.labels['platform-client'] == 'true' && object.metadata.name
+      == 'platform-workload' && object.roleRef.apiGroup == 'rbac.authorization.k8s.io'
+      && object.roleRef.kind == 'Role' && object.roleRef.name == 'platform-workload'
+      && has(object.subjects) && size(object.subjects) == 1 && object.subjects.all(s,
+      s.kind == 'ServiceAccount' && s.name == 'platform-workload' && has(s.namespace)
+      && s.namespace == request.namespace))
     message: 'Platform Helm identity restriction: platform-helm-binding'
   matchConditions:
   - name: admin-api

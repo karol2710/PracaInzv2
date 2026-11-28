@@ -1,0 +1,5 @@
+[
+  {"op":"test","path":"/spec/rules/0/matches/0/path/value","value":"/api"},
+  {"op":"test","path":"/spec/rules/0/backendRefs/0/name","value":"admin-api-service"},
+  {"op":"add","path":"/spec/rules/0/timeouts","value":{"request":"16m","backendRequest":"16m"}}
+]
