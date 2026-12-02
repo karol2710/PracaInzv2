@@ -1,0 +1,719 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<ui version="4.0">
+ <class>StatefulSetConfig</class>
+ <widget class="QWidget" name="StatefulSetConfig">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>540</width>
+    <height>520</height>
+   </rect>
+  </property>
+  <property name="maximumSize">
+   <size>
+    <width>540</width>
+    <height>16777215</height>
+   </size>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QToolButton" name="hideResource">
+     <property name="text">
+      <string>StatefulSet</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="resourceWidget">
+     <layout class="QVBoxLayout" name="bodyLayout">
+      <item>
+       <widget class="QToolBox" name="toolBox">
+        <property name="currentIndex">
+         <number>0</number>
+        </property>
+        <widget class="QWidget" name="metaPage">
+         <attribute name="label">
+          <string>Metadata</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="metaLayout">
+          <item>
+           <widget class="QScrollArea" name="metaScroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="metaContent">
+             <layout class="QGridLayout" name="metaContentLayout">
+              <item row="0" column="0">
+               <widget class="QLabel" name="nameLabel">
+                <property name="text">
+                 <string>Name:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLineEdit" name="metaName" />
+              </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="namespaceLabel">
+                <property name="text">
+                 <string>Namespace:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QLineEdit" name="metaNamespace">
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="field_apiVersionDisplayLabel">
+                <property name="text">
+                 <string>API version:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLineEdit" name="field_apiVersionDisplay">
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+                <property name="text">
+                 <string>apps/v1</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="field_deletionGraceDisplayLabel">
+                <property name="text">
+                 <string>Deletion grace period (s):</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QLineEdit" name="field_deletionGraceDisplay">
+                <property name="placeholderText">
+                 <string>Server-managed</string>
+                </property>
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+                <property name="enabled">
+                 <bool>false</bool>
+                </property>
+                <property name="toolTip">
+                 <string>Set by Kubernetes when deleting a resource; not a CREATE field.</string>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_annotations">
+                <property name="title">
+                 <string>Annotations</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_annotationsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_annotationsAdd">
+                   <property name="text">
+                    <string>Add annotation</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_annotationsRows">
+                   <layout class="QVBoxLayout" name="field_annotationsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_annotationsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="5" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_labels">
+                <property name="title">
+                 <string>Labels</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_labelsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_labelsAdd">
+                   <property name="text">
+                    <string>Add label</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_labelsRows">
+                   <layout class="QVBoxLayout" name="field_labelsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_labelsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="6" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_ownerReferences">
+                <property name="title">
+                 <string>Owner references</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_ownerReferencesLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_ownerReferencesAdd">
+                   <property name="text">
+                    <string>Add owner reference</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_ownerReferencesRows">
+                   <layout class="QVBoxLayout" name="field_ownerReferencesRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_ownerReferencesEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="7" column="0" colspan="2">
+               <spacer name="spacer0">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="section1Page">
+         <attribute name="label">
+          <string>Spec</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="section1Layout">
+          <item>
+           <widget class="QScrollArea" name="section1Scroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="section1Content">
+             <layout class="QGridLayout" name="section1ContentLayout">
+              <item row="0" column="0">
+               <widget class="QLabel" name="field_spec_replicasLabel">
+                <property name="text">
+                 <string>Replicas</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLineEdit" name="field_spec_replicas">
+                <property name="placeholderText">
+                 <string>2</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="field_spec_minReadySecondsLabel">
+                <property name="text">
+                 <string>Minimum ready (s)</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QLineEdit" name="field_spec_minReadySeconds">
+                <property name="placeholderText">
+                 <string>0</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="field_spec_serviceNameLabel">
+                <property name="text">
+                 <string>Governing Service</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLineEdit" name="field_spec_serviceName">
+                <property name="placeholderText">
+                 <string>example-headless</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="field_spec_podManagementPolicyLabel">
+                <property name="text">
+                 <string>Pod management policy</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QComboBox" name="field_spec_podManagementPolicy">
+                <item>
+                 <property name="text">
+                  <string>(unset)</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>OrderedReady</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Parallel</string>
+                 </property>
+                </item>
+               </widget>
+              </item>
+              <item row="4" column="0">
+               <widget class="QLabel" name="field_spec_revisionHistoryLimitLabel">
+                <property name="text">
+                 <string>Revision history limit</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="1">
+               <widget class="QLineEdit" name="field_spec_revisionHistoryLimit">
+                <property name="placeholderText">
+                 <string>3</string>
+                </property>
+               </widget>
+              </item>
+              <item row="5" column="0">
+               <widget class="QLabel" name="field_spec_updateStrategy_typeLabel">
+                <property name="text">
+                 <string>Update strategy</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="5" column="1">
+               <widget class="QComboBox" name="field_spec_updateStrategy_type">
+                <item>
+                 <property name="text">
+                  <string>(unset)</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>RollingUpdate</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>OnDelete</string>
+                 </property>
+                </item>
+               </widget>
+              </item>
+              <item row="6" column="0">
+               <widget class="QLabel" name="field_spec_updateStrategy_rollingUpdate_partitionLabel">
+                <property name="text">
+                 <string>Rolling update partition</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="6" column="1">
+               <widget class="QLineEdit" name="field_spec_updateStrategy_rollingUpdate_partition">
+                <property name="placeholderText">
+                 <string>0</string>
+                </property>
+               </widget>
+              </item>
+              <item row="7" column="0">
+               <widget class="QLabel" name="field_spec_updateStrategy_rollingUpdate_maxUnavailableLabel">
+                <property name="text">
+                 <string>Rolling max unavailable</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="7" column="1">
+               <widget class="QLineEdit" name="field_spec_updateStrategy_rollingUpdate_maxUnavailable">
+                <property name="placeholderText">
+                 <string>1 or 25%</string>
+                </property>
+               </widget>
+              </item>
+              <item row="8" column="0">
+               <widget class="QLabel" name="field_spec_ordinals_startLabel">
+                <property name="text">
+                 <string>Start ordinal</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="8" column="1">
+               <widget class="QLineEdit" name="field_spec_ordinals_start">
+                <property name="placeholderText">
+                 <string>0</string>
+                </property>
+               </widget>
+              </item>
+              <item row="9" column="0">
+               <widget class="QLabel" name="field_spec_persistentVolumeClaimRetentionPolicy_whenDeletedLabel">
+                <property name="text">
+                 <string>PVC when deleted</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="9" column="1">
+               <widget class="QComboBox" name="field_spec_persistentVolumeClaimRetentionPolicy_whenDeleted">
+                <item>
+                 <property name="text">
+                  <string>(unset)</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Retain</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Delete</string>
+                 </property>
+                </item>
+               </widget>
+              </item>
+              <item row="10" column="0">
+               <widget class="QLabel" name="field_spec_persistentVolumeClaimRetentionPolicy_whenScaledLabel">
+                <property name="text">
+                 <string>PVC when scaled</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="10" column="1">
+               <widget class="QComboBox" name="field_spec_persistentVolumeClaimRetentionPolicy_whenScaled">
+                <item>
+                 <property name="text">
+                  <string>(unset)</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Retain</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Delete</string>
+                 </property>
+                </item>
+               </widget>
+              </item>
+              <item row="11" column="0" colspan="2">
+               <spacer name="spacer1">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="section2Page">
+         <attribute name="label">
+          <string>Volume claims</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="section2Layout">
+          <item>
+           <widget class="QScrollArea" name="section2Scroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="section2Content">
+             <layout class="QGridLayout" name="section2ContentLayout">
+              <item row="0" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_volumeClaimTemplates">
+                <property name="title">
+                 <string>Volume claim templates</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_volumeClaimTemplatesLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_volumeClaimTemplatesAdd">
+                   <property name="text">
+                    <string>Add PVC template</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_volumeClaimTemplatesRows">
+                   <layout class="QVBoxLayout" name="field_spec_volumeClaimTemplatesRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_volumeClaimTemplatesEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <spacer name="spacer2">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="section3Page">
+         <attribute name="label">
+          <string>Selector</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="section3Layout">
+          <item>
+           <widget class="QScrollArea" name="section3Scroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="section3Content">
+             <layout class="QGridLayout" name="section3ContentLayout">
+              <item row="0" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_selector_matchLabels">
+                <property name="title">
+                 <string>Match labels</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_selector_matchLabelsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_selector_matchLabelsAdd">
+                   <property name="text">
+                    <string>Add match label</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_selector_matchLabelsRows">
+                   <layout class="QVBoxLayout" name="field_spec_selector_matchLabelsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_selector_matchLabelsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_selector_matchExpressions">
+                <property name="title">
+                 <string>Match expressions</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_selector_matchExpressionsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_selector_matchExpressionsAdd">
+                   <property name="text">
+                    <string>Add match expression</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_selector_matchExpressionsRows">
+                   <layout class="QVBoxLayout" name="field_spec_selector_matchExpressionsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_selector_matchExpressionsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="2" column="0" colspan="2">
+               <spacer name="spacer3">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="BaddPod">
+        <property name="text">
+         <string>Add Pod</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="podTemplatePanel">
+        <layout class="QVBoxLayout" name="podTemplateLayout" />
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections />
+</ui>

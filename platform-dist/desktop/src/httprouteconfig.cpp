@@ -1,0 +1,14 @@
+#include "httprouteconfig.h"
+#include "ui_httprouteconfig.h"
+HTTPRouteConfig::HTTPRouteConfig(QWidget *parent) : ResourceFormBase("HTTPRoute", parent), ui(new Ui::HTTPRouteConfig)
+{
+    ui->setupUi(this);
+    setupForm(ui->metaName, ui->metaNamespace, ui->hideResource, ui->resourceWidget);
+    bindField("labels", ui->field_labels, R"schema("map")schema", nullptr);
+    bindField("annotations", ui->field_annotations, R"schema("map")schema", nullptr);
+    bindField("ownerReferences", ui->field_ownerReferences, R"schema([{"apiVersion":"s","kind":"s","name":"s","uid":"s","controller":"b","blockOwnerDeletion":"b"}])schema", nullptr);
+    bindGatewayParent(ui->field_gatewaySectionName);
+    bindField("spec.hostnames", ui->field_spec_hostnames, R"schema(["s"])schema", nullptr);
+    bindField("spec.rules", ui->field_spec_rules, R"schema([{"name":"s","matches":[{"headers":[{"name":"s","value":"s"}],"path":{"type":["enum","Exact","PathPrefix","RegularExpression"],"value":"s"},"method":["enum","GET","HEAD","POST","PUT","PATCH","DELETE","CONNECT","OPTIONS","TRACE"],"queryParams":[{"name":"s","value":"s"}]}],"filters":[{"type":["enum","RequestHeaderModifier","ResponseHeaderModifier","RequestRedirect","URLRewrite","RequestMirror"],"requestHeaderModifier":{"set":[{"name":"s","value":"s"}],"add":[{"name":"s","value":"s"}],"remove":["s"]},"responseHeaderModifier":{"set":[{"name":"s","value":"s"}],"add":[{"name":"s","value":"s"}],"remove":["s"]},"requestRedirect":{"scheme":"s","hostname":"s","port":"i","statusCode":"i","path":{"type":["enum","ReplaceFullPath","ReplacePrefixMatch"],"replaceFullPath":"s","replacePrefixMatch":"s"}},"urlRewrite":{"hostname":"s","path":{"type":["enum","ReplaceFullPath","ReplacePrefixMatch"],"replaceFullPath":"s","replacePrefixMatch":"s"}},"requestMirror":{"backendRef":{"name":"s","namespace":"s","port":"i"},"percent":"i","fraction":{"numerator":"i","denominator":"i"}}}],"backendRefs":[{"group":"s","kind":"s","name":"s","namespace":"s","port":"i","weight":"i","filters":[{"type":["enum","RequestHeaderModifier","ResponseHeaderModifier","RequestRedirect","URLRewrite","RequestMirror"],"requestHeaderModifier":{"set":[{"name":"s","value":"s"}],"add":[{"name":"s","value":"s"}],"remove":["s"]},"responseHeaderModifier":{"set":[{"name":"s","value":"s"}],"add":[{"name":"s","value":"s"}],"remove":["s"]},"requestRedirect":{"scheme":"s","hostname":"s","port":"i","statusCode":"i","path":{"type":["enum","ReplaceFullPath","ReplacePrefixMatch"],"replaceFullPath":"s","replacePrefixMatch":"s"}},"urlRewrite":{"hostname":"s","path":{"type":["enum","ReplaceFullPath","ReplacePrefixMatch"],"replaceFullPath":"s","replacePrefixMatch":"s"}},"requestMirror":{"backendRef":{"name":"s","namespace":"s","port":"i"},"percent":"i","fraction":{"numerator":"i","denominator":"i"}}}]}],"timeouts":{"request":"s","backendRequest":"s"}}])schema", nullptr);
+}
+HTTPRouteConfig::~HTTPRouteConfig() { delete ui; }

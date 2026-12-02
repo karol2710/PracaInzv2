@@ -1,0 +1,212 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-auto-rbac-clusterrole
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      resources:
+      - clusterroles
+  validations:
+  - expression: oldObject != null && !has(object.aggregationRule) && ((!has(object.metadata.labels)
+      && !has(oldObject.metadata.labels)) || (has(object.metadata.labels) && has(oldObject.metadata.labels)
+      && object.metadata.labels == oldObject.metadata.labels)) && ((!has(object.metadata.annotations)
+      && !has(oldObject.metadata.annotations)) || (has(object.metadata.annotations)
+      && has(oldObject.metadata.annotations) && object.metadata.annotations == oldObject.metadata.annotations))
+      && ((object.metadata.name == 'platform-client-management-resources' && (!has(object.rules)
+      || (size(object.rules) <= 1024 && object.rules.all(r, has(r.apiGroups) && size(r.apiGroups)
+      == 1 && r.apiGroups[0] != '*' && has(r.resources) && size(r.resources) == 1
+      && r.resources[0].matches('^[a-z0-9][a-z0-9-]*$') && has(r.verbs) && size(r.verbs)
+      <= 4 && 'list' in r.verbs && r.verbs.all(v, v in ['get','list','update','delete'])
+      && (!has(r.resourceNames) || size(r.resourceNames) == 0) && (!has(r.nonResourceURLs)
+      || size(r.nonResourceURLs) == 0))))) || (object.metadata.name == 'platform-client-management-delete'
+      && (!has(object.rules) || size(object.rules) == 0 || (size(object.rules) ==
+      1 && object.rules.all(r, has(r.apiGroups) && r.apiGroups == [''] && has(r.resources)
+      && r.resources == ['namespaces'] && has(r.verbs) && size(r.verbs) == 3 && 'get'
+      in r.verbs && 'update' in r.verbs && 'delete' in r.verbs && (!has(r.nonResourceURLs)
+      || size(r.nonResourceURLs) == 0) && has(r.resourceNames) && size(r.resourceNames)
+      > 0 && r.resourceNames.all(n, size(n) <= 42 && n.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
+      && !(n in ['default','admin-api','velero','seaweedfs','cert-manager','envoy-gateway-system','longhorn-system','metallb-system'])
+      && !n.startsWith('kube-') && !n.startsWith('rke2-')))))) || (object.metadata.name
+      == 'platform-client-management-pvs' && (!has(object.rules) || size(object.rules)
+      == 0 || (size(object.rules) == 1 && object.rules.all(r, has(r.apiGroups) &&
+      r.apiGroups == [''] && has(r.resources) && r.resources == ['persistentvolumes']
+      && has(r.verbs) && size(r.verbs) == 3 && 'get' in r.verbs && 'update' in r.verbs
+      && 'delete' in r.verbs && (!has(r.nonResourceURLs) || size(r.nonResourceURLs)
+      == 0) && has(r.resourceNames) && size(r.resourceNames) > 0 && r.resourceNames.all(n,
+      size(n) <= 253 && n.matches('^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$')))))))
+    message: 'Stage 71 constrained RBAC policy: platform-auto-rbac-clusterrole'
+  matchConditions:
+  - name: admin-api
+    expression: request.userInfo.username == 'system:serviceaccount:admin-api:admin-api-sa'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-auto-rbac-clusterrole
+spec:
+  policyName: platform-auto-rbac-clusterrole
+  validationActions:
+  - Deny
+  - Audit
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-auto-rbac-no-cluster-binding
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - clusterrolebindings
+  validations:
+  - expression: '!(object.roleRef.name in [''platform-manual-deployer'', ''platform-client-management-resources''])'
+    message: 'Stage 71 constrained RBAC policy: platform-auto-rbac-no-cluster-binding'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-auto-rbac-no-cluster-binding
+spec:
+  policyName: platform-auto-rbac-no-cluster-binding
+  validationActions:
+  - Deny
+  - Audit
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-auto-rbac-fixed-binding
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - rolebindings
+  validations:
+  - expression: '!(object.roleRef.kind == ''ClusterRole'' && object.roleRef.name in
+      [''platform-manual-deployer'', ''platform-client-management-resources'']) ||
+      (namespaceObject != null && has(namespaceObject.metadata.labels) && ''platform-client''
+      in namespaceObject.metadata.labels && namespaceObject.metadata.labels[''platform-client'']
+      == ''true'' && size(request.namespace) <= 42 && request.namespace.matches(''^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'')
+      && !(request.namespace in [''default'',''admin-api'',''velero'',''seaweedfs'',''cert-manager'',''envoy-gateway-system'',''longhorn-system'',''metallb-system''])
+      && !request.namespace.startsWith(''kube-'') && !request.namespace.startsWith(''rke2-'')
+      && object.metadata.name == object.roleRef.name && object.roleRef.apiGroup ==
+      ''rbac.authorization.k8s.io'' && object.roleRef.kind == ''ClusterRole'' && object.roleRef.name
+      in [''platform-manual-deployer'', ''platform-client-management-resources'']
+      && has(object.subjects) && size(object.subjects) == 1 && object.subjects.all(s,
+      s.kind == ''ServiceAccount'' && s.name == ''admin-api-sa'' && has(s.namespace)
+      && s.namespace == ''admin-api'' && (!has(s.apiGroup) || s.apiGroup == '''')))'
+    message: 'Stage 71 constrained RBAC policy: platform-auto-rbac-fixed-binding'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-auto-rbac-fixed-binding
+spec:
+  policyName: platform-auto-rbac-fixed-binding
+  validationActions:
+  - Deny
+  - Audit
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-auto-rbac-client-namespace
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ''
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      - DELETE
+      resources:
+      - namespaces
+  validations:
+  - expression: oldObject != null && has(oldObject.metadata.labels) && 'platform-client'
+      in oldObject.metadata.labels && oldObject.metadata.labels['platform-client']
+      == 'true' && size(oldObject.metadata.name) <= 42 && oldObject.metadata.name.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
+      && !(oldObject.metadata.name in ['default','admin-api','velero','seaweedfs','cert-manager','envoy-gateway-system','longhorn-system','metallb-system'])
+      && !oldObject.metadata.name.startsWith('kube-') && !oldObject.metadata.name.startsWith('rke2-')
+    message: 'Stage 71 constrained RBAC policy: platform-auto-rbac-client-namespace'
+  matchConditions:
+  - name: admin-api
+    expression: request.userInfo.username == 'system:serviceaccount:admin-api:admin-api-sa'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-auto-rbac-client-namespace
+spec:
+  policyName: platform-auto-rbac-client-namespace
+  validationActions:
+  - Deny
+  - Audit
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-auto-rbac-client-pv
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ''
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      - DELETE
+      resources:
+      - persistentvolumes
+  validations:
+  - expression: oldObject != null && has(oldObject.spec.claimRef) && has(oldObject.spec.claimRef.namespace)
+      && has(oldObject.spec.claimRef.uid) && oldObject.spec.claimRef.uid != '' &&
+      size(oldObject.spec.claimRef.namespace) <= 42 && oldObject.spec.claimRef.namespace.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
+      && !(oldObject.spec.claimRef.namespace in ['default','admin-api','velero','seaweedfs','cert-manager','envoy-gateway-system','longhorn-system','metallb-system'])
+      && !oldObject.spec.claimRef.namespace.startsWith('kube-') && !oldObject.spec.claimRef.namespace.startsWith('rke2-')
+      && (request.operation == 'DELETE' || (has(object.spec.claimRef) && object.spec.claimRef.namespace
+      == oldObject.spec.claimRef.namespace && object.spec.claimRef.name == oldObject.spec.claimRef.name
+      && object.spec.claimRef.uid == oldObject.spec.claimRef.uid))
+    message: 'Stage 71 constrained RBAC policy: platform-auto-rbac-client-pv'
+  matchConditions:
+  - name: admin-api
+    expression: request.userInfo.username == 'system:serviceaccount:admin-api:admin-api-sa'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-auto-rbac-client-pv
+spec:
+  policyName: platform-auto-rbac-client-pv
+  validationActions:
+  - Deny
+  - Audit

@@ -1,0 +1,34 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: admin-gateway
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: platform-envoy
+
+  addresses:
+    - type: IPAddress
+      value: 192.168.0.202
+
+  listeners:
+    - name: https
+      hostname: api.twoja-domena.local
+      port: 443
+      protocol: HTTPS
+
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: admin-api-tls
+
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: admin-api
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute

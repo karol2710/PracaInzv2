@@ -1,0 +1,14 @@
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY go.mod ./
+COPY cmd/ cmd/
+COPY templates/ templates/
+# go.sum must be generated once on release workstation; source snapshot lacks original lock.
+RUN go mod tidy && go test ./... && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /admin-api ./cmd/server
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates
+WORKDIR /appv3
+COPY --from=builder /admin-api ./admin-api
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["./admin-api"]

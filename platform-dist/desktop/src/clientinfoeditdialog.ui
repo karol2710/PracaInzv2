@@ -1,0 +1,389 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+  <class>ClientInfoEditDialog</class>
+  <widget class="QDialog" name="ClientInfoEditDialog">
+    <property name="windowTitle">
+      <string>Edit client information</string>
+    </property>
+    <property name="geometry">
+      <rect>
+        <x>0</x>
+        <y>0</y>
+        <width>540</width>
+        <height>640</height>
+      </rect>
+    </property>
+    <layout class="QVBoxLayout" name="verticalLayout">
+      <item>
+        <widget class="QLabel" name="hint">
+          <property name="text">
+            <string>Edit contact and address data. Kubernetes resources are not changed.</string>
+          </property>
+          <property name="wordWrap">
+            <bool>true</bool>
+          </property>
+        </widget>
+      </item>
+      <item>
+        <widget class="QToolBox" name="toolBox">
+          <property name="currentIndex">
+            <number>0</number>
+          </property>
+          <widget class="QWidget" name="contactPage">
+            <attribute name="label">
+              <string>Client information</string>
+            </attribute>
+            <layout class="QFormLayout" name="contactForm">
+              <item row="0" column="0">
+                <widget class="QLabel" name="label_contact_clientName">
+                  <property name="text">
+                    <string>Client name:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>contact_clientName</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="0" column="1">
+                <widget class="QLineEdit" name="contact_clientName">
+                  <property name="maxLength">
+                    <number>200</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="1" column="0">
+                <widget class="QLabel" name="label_contact_businessNumber">
+                  <property name="text">
+                    <string>Business number:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>contact_businessNumber</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="1" column="1">
+                <widget class="QLineEdit" name="contact_businessNumber">
+                  <property name="maxLength">
+                    <number>100</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="2" column="0">
+                <widget class="QLabel" name="label_contact_emailAddress">
+                  <property name="text">
+                    <string>Email address:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>contact_emailAddress</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="2" column="1">
+                <widget class="QLineEdit" name="contact_emailAddress">
+                  <property name="maxLength">
+                    <number>255</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="3" column="0">
+                <widget class="QLabel" name="label_contact_phoneNumber1">
+                  <property name="text">
+                    <string>Telephone 1:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>contact_phoneNumber1</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="3" column="1">
+                <widget class="QLineEdit" name="contact_phoneNumber1">
+                  <property name="maxLength">
+                    <number>40</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="4" column="0">
+                <widget class="QLabel" name="label_contact_phoneNumber2">
+                  <property name="text">
+                    <string>Telephone 2:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>contact_phoneNumber2</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="4" column="1">
+                <widget class="QLineEdit" name="contact_phoneNumber2">
+                  <property name="maxLength">
+                    <number>40</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="5" column="0">
+                <widget class="QLabel" name="label_contact_phoneNumber3">
+                  <property name="text">
+                    <string>Telephone 3:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>contact_phoneNumber3</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="5" column="1">
+                <widget class="QLineEdit" name="contact_phoneNumber3">
+                  <property name="maxLength">
+                    <number>40</number>
+                  </property>
+                </widget>
+              </item>
+            </layout>
+          </widget>
+          <widget class="QWidget" name="physicalPage">
+            <attribute name="label">
+              <string>Physical address</string>
+            </attribute>
+            <layout class="QFormLayout" name="physicalForm">
+              <item row="0" column="0">
+                <widget class="QLabel" name="label_physical_country">
+                  <property name="text">
+                    <string>Country:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>physical_country</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="0" column="1">
+                <widget class="QLineEdit" name="physical_country">
+                  <property name="maxLength">
+                    <number>100</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="1" column="0">
+                <widget class="QLabel" name="label_physical_city">
+                  <property name="text">
+                    <string>City:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>physical_city</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="1" column="1">
+                <widget class="QLineEdit" name="physical_city">
+                  <property name="maxLength">
+                    <number>150</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="2" column="0">
+                <widget class="QLabel" name="label_physical_street">
+                  <property name="text">
+                    <string>Street:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>physical_street</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="2" column="1">
+                <widget class="QLineEdit" name="physical_street">
+                  <property name="maxLength">
+                    <number>200</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="3" column="0">
+                <widget class="QLabel" name="label_physical_buildingNumber">
+                  <property name="text">
+                    <string>Building number:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>physical_buildingNumber</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="3" column="1">
+                <widget class="QLineEdit" name="physical_buildingNumber">
+                  <property name="maxLength">
+                    <number>30</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="4" column="0">
+                <widget class="QLabel" name="label_physical_apartmentNumber">
+                  <property name="text">
+                    <string>Apartment number:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>physical_apartmentNumber</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="4" column="1">
+                <widget class="QLineEdit" name="physical_apartmentNumber">
+                  <property name="maxLength">
+                    <number>30</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="5" column="0">
+                <widget class="QLabel" name="label_physical_postalCode">
+                  <property name="text">
+                    <string>Postal code:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>physical_postalCode</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="5" column="1">
+                <widget class="QLineEdit" name="physical_postalCode">
+                  <property name="maxLength">
+                    <number>30</number>
+                  </property>
+                </widget>
+              </item>
+            </layout>
+          </widget>
+          <widget class="QWidget" name="mailingPage">
+            <attribute name="label">
+              <string>Mailing address</string>
+            </attribute>
+            <layout class="QFormLayout" name="mailingForm">
+              <item row="0" column="0">
+                <widget class="QLabel" name="label_mailing_mailingName">
+                  <property name="text">
+                    <string>Mailing name:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_mailingName</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="0" column="1">
+                <widget class="QLineEdit" name="mailing_mailingName">
+                  <property name="maxLength">
+                    <number>200</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="1" column="0">
+                <widget class="QLabel" name="label_mailing_country">
+                  <property name="text">
+                    <string>Country:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_country</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="1" column="1">
+                <widget class="QLineEdit" name="mailing_country">
+                  <property name="maxLength">
+                    <number>100</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="2" column="0">
+                <widget class="QLabel" name="label_mailing_city">
+                  <property name="text">
+                    <string>City:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_city</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="2" column="1">
+                <widget class="QLineEdit" name="mailing_city">
+                  <property name="maxLength">
+                    <number>150</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="3" column="0">
+                <widget class="QLabel" name="label_mailing_street">
+                  <property name="text">
+                    <string>Street:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_street</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="3" column="1">
+                <widget class="QLineEdit" name="mailing_street">
+                  <property name="maxLength">
+                    <number>200</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="4" column="0">
+                <widget class="QLabel" name="label_mailing_buildingNumber">
+                  <property name="text">
+                    <string>Building number:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_buildingNumber</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="4" column="1">
+                <widget class="QLineEdit" name="mailing_buildingNumber">
+                  <property name="maxLength">
+                    <number>30</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="5" column="0">
+                <widget class="QLabel" name="label_mailing_apartmentNumber">
+                  <property name="text">
+                    <string>Apartment number:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_apartmentNumber</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="5" column="1">
+                <widget class="QLineEdit" name="mailing_apartmentNumber">
+                  <property name="maxLength">
+                    <number>30</number>
+                  </property>
+                </widget>
+              </item>
+              <item row="6" column="0">
+                <widget class="QLabel" name="label_mailing_postalCode">
+                  <property name="text">
+                    <string>Postal code:</string>
+                  </property>
+                  <property name="buddy">
+                    <cstring>mailing_postalCode</cstring>
+                  </property>
+                </widget>
+              </item>
+              <item row="6" column="1">
+                <widget class="QLineEdit" name="mailing_postalCode">
+                  <property name="maxLength">
+                    <number>30</number>
+                  </property>
+                </widget>
+              </item>
+            </layout>
+          </widget>
+        </widget>
+      </item>
+      <item>
+        <widget class="QDialogButtonBox" name="buttonBox">
+          <property name="standardButtons">
+            <set>QDialogButtonBox::Cancel|QDialogButtonBox::Save</set>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <resources />
+  <connections />
+</ui>

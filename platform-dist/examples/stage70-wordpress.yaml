@@ -1,0 +1,205 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wordpress-data
+  namespace: client-wordpress-01
+spec:
+  storageClassName: platform-storageclass
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mariadb-data
+  namespace: client-wordpress-01
+spec:
+  storageClassName: platform-storageclass
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wordpress-nginx
+  namespace: client-wordpress-01
+data:
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr;
+    events { worker_connections 512; }
+    http {
+      include /etc/nginx/mime.types;
+      access_log /dev/stdout;
+      client_body_temp_path /tmp/client_body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 8080;
+        server_name _;
+        root /var/www/html;
+        index index.php index.html;
+        client_max_body_size 32m;
+        location / { try_files $uri $uri/ /index.php?$args; }
+        location ~* ^/wp-content/uploads/.*\.php$ { deny all; }
+        location ~ \.php$ {
+          try_files $uri =404;
+          include fastcgi_params;
+          fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+          fastcgi_param HTTPS on;
+          fastcgi_pass 127.0.0.1:9000;
+        }
+        location ~ /\. { deny all; }
+        location = /wp-config.php { deny all; }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mariadb
+  namespace: client-wordpress-01
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: mariadb}
+  template:
+    metadata:
+      labels: {app: mariadb}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+        appArmorProfile:
+          type: Localhost
+          localhostProfile: platform-containerd-fixed
+      containers:
+      - name: mariadb
+        image: mariadb:11.4
+        args: ["--socket=/tmp/mariadb.sock", "--pid-file=/tmp/mariadb.pid", "--datadir=/var/lib/mysql/data-fixed"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        env:
+        - {name: MARIADB_DATABASE, value: wordpress}
+        - {name: MARIADB_USER, value: wordpress}
+        - name: MARIADB_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: wordpress-db, key: password}
+        - name: MARIADB_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: wordpress-db, key: root-password}
+        ports: [{containerPort: 3306}]
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: 500m, memory: 768Mi}
+        readinessProbe:
+          tcpSocket: {port: 3306}
+          periodSeconds: 5
+        volumeMounts:
+        - {name: data, mountPath: /var/lib/mysql}
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: mariadb-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mariadb
+  namespace: client-wordpress-01
+spec:
+  type: ClusterIP
+  selector: {app: mariadb}
+  ports: [{name: mysql, port: 3306, targetPort: 3306}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  namespace: client-wordpress-01
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: wordpress}
+  template:
+    metadata:
+      labels: {app: wordpress}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: php
+        image: wordpress:php8.3-fpm
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        env:
+        - {name: WORDPRESS_DB_HOST, value: 'mariadb:3306'}
+        - {name: WORDPRESS_DB_NAME, value: wordpress}
+        - {name: WORDPRESS_DB_USER, value: wordpress}
+        - name: WORDPRESS_DB_PASSWORD
+          valueFrom:
+            secretKeyRef: {name: wordpress-db, key: password}
+        - name: WORDPRESS_CONFIG_EXTRA
+          value: |
+            define('WP_HOME', 'https://wordpress.client-wordpress-01.test');
+            define('WP_SITEURL', 'https://wordpress.client-wordpress-01.test');
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+        readinessProbe:
+          tcpSocket: {port: 9000}
+          periodSeconds: 5
+        volumeMounts:
+        - {name: data, mountPath: /var/www/html}
+      - name: nginx
+        image: nginx:stable-alpine
+        command: [nginx, '-g', 'daemon off;', '-c', /etc/nginx/nginx.conf]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+        ports: [{containerPort: 8080}]
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {cpu: 200m, memory: 128Mi}
+        readinessProbe:
+          tcpSocket: {port: 8080}
+          periodSeconds: 5
+        volumeMounts:
+        - {name: data, mountPath: /var/www/html, readOnly: true}
+        - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: wordpress-data}
+      - name: config
+        configMap: {name: wordpress-nginx}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wordpress
+  namespace: client-wordpress-01
+spec:
+  type: ClusterIP
+  selector: {app: wordpress}
+  ports: [{name: http, port: 80, targetPort: 8080}]

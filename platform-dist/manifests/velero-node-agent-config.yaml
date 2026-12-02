@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-agent-config
+  namespace: velero
+data:
+  config.json: |
+    {"restorePVC":{"ignoreDelayBinding":true}}

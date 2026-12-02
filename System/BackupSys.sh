@@ -197,6 +197,18 @@ velero install \
 # 6. Weryfikacja instalacji
 # ==========================================
 
+# Konfiguracja odtwarzania CSI oraz aktualizacji bez dodatkowej rezerwacji CPU.
+# Uruchamiac instalator tylko w oknie serwisowym, bez aktywnych backupow/restore.
+kubectl apply -f "$SCRIPT_DIR/velero-node-agent-config.yaml"
+kubectl patch deployment velero -n "$VELERO_NAMESPACE" --type=merge \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+# Argument dotyczy node-agent, NIE serwera Velero.
+if ! kubectl get daemonset node-agent -n "$VELERO_NAMESPACE" \
+  -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q -- '--node-agent-configmap=node-agent-config'; then
+  kubectl patch daemonset node-agent -n "$VELERO_NAMESPACE" --type=json \
+    -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--node-agent-configmap=node-agent-config"}]'
+fi
+
 echo "==> Sprawdzanie Velero"
 
 kubectl rollout status deployment/velero \

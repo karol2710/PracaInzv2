@@ -1,0 +1,626 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<ui version="4.0">
+ <class>PersistentVolumeClaimConfig</class>
+ <widget class="QWidget" name="PersistentVolumeClaimConfig">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>540</width>
+    <height>520</height>
+   </rect>
+  </property>
+  <property name="maximumSize">
+   <size>
+    <width>540</width>
+    <height>16777215</height>
+   </size>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QToolButton" name="hideResource">
+     <property name="text">
+      <string>PersistentVolumeClaim</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="resourceWidget">
+     <layout class="QVBoxLayout" name="bodyLayout">
+      <item>
+       <widget class="QToolBox" name="toolBox">
+        <property name="currentIndex">
+         <number>0</number>
+        </property>
+        <widget class="QWidget" name="metaPage">
+         <attribute name="label">
+          <string>Metadata</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="metaLayout">
+          <item>
+           <widget class="QScrollArea" name="metaScroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="metaContent">
+             <layout class="QGridLayout" name="metaContentLayout">
+              <item row="0" column="0">
+               <widget class="QLabel" name="nameLabel">
+                <property name="text">
+                 <string>Name:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLineEdit" name="metaName" />
+              </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="namespaceLabel">
+                <property name="text">
+                 <string>Namespace:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QLineEdit" name="metaNamespace">
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="field_apiVersionDisplayLabel">
+                <property name="text">
+                 <string>API version:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLineEdit" name="field_apiVersionDisplay">
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+                <property name="text">
+                 <string>v1</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="field_deletionGraceDisplayLabel">
+                <property name="text">
+                 <string>Deletion grace period (s):</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QLineEdit" name="field_deletionGraceDisplay">
+                <property name="placeholderText">
+                 <string>Server-managed</string>
+                </property>
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+                <property name="enabled">
+                 <bool>false</bool>
+                </property>
+                <property name="toolTip">
+                 <string>Set by Kubernetes when deleting a resource; not a CREATE field.</string>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_annotations">
+                <property name="title">
+                 <string>Annotations</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_annotationsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_annotationsAdd">
+                   <property name="text">
+                    <string>Add annotation</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_annotationsRows">
+                   <layout class="QVBoxLayout" name="field_annotationsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_annotationsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="5" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_labels">
+                <property name="title">
+                 <string>Labels</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_labelsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_labelsAdd">
+                   <property name="text">
+                    <string>Add label</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_labelsRows">
+                   <layout class="QVBoxLayout" name="field_labelsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_labelsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="6" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_ownerReferences">
+                <property name="title">
+                 <string>Owner references</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_ownerReferencesLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_ownerReferencesAdd">
+                   <property name="text">
+                    <string>Add owner reference</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_ownerReferencesRows">
+                   <layout class="QVBoxLayout" name="field_ownerReferencesRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_ownerReferencesEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="7" column="0" colspan="2">
+               <spacer name="spacer0">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="section1Page">
+         <attribute name="label">
+          <string>Spec</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="section1Layout">
+          <item>
+           <widget class="QScrollArea" name="section1Scroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="section1Content">
+             <layout class="QGridLayout" name="section1ContentLayout">
+              <item row="0" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_accessModes">
+                <property name="title">
+                 <string>Access modes</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_accessModesLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_accessModesAdd">
+                   <property name="text">
+                    <string>Add Access modes</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_accessModesRows">
+                   <layout class="QVBoxLayout" name="field_spec_accessModesRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_accessModesEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="field_spec_volumeModeLabel">
+                <property name="text">
+                 <string>Volume mode</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QComboBox" name="field_spec_volumeMode">
+                <item>
+                 <property name="text">
+                  <string>(unset)</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Filesystem</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
+                  <string>Block</string>
+                 </property>
+                </item>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="field_spec_resources_requests_storageLabel">
+                <property name="text">
+                 <string>Requested storage</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLineEdit" name="field_spec_resources_requests_storage">
+                <property name="placeholderText">
+                 <string>1Gi</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="field_spec_resources_limits_storageLabel">
+                <property name="text">
+                 <string>Storage limit</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QLineEdit" name="field_spec_resources_limits_storage" />
+              </item>
+              <item row="4" column="0">
+               <widget class="QLabel" name="field_spec_storageClassNameLabel">
+                <property name="text">
+                 <string>StorageClass</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="1">
+               <widget class="QLineEdit" name="field_spec_storageClassName">
+                <property name="placeholderText">
+                 <string>platform-storageclass</string>
+                </property>
+               </widget>
+              </item>
+              <item row="5" column="0" colspan="2">
+               <widget class="QCheckBox" name="field_spec_storageClassNameEmpty">
+                <property name="text">
+                 <string>Explicit empty string</string>
+                </property>
+               </widget>
+              </item>
+              <item row="6" column="0">
+               <widget class="QLabel" name="field_spec_volumeAttributesClassNameLabel">
+                <property name="text">
+                 <string>VolumeAttributesClass</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="6" column="1">
+               <widget class="QLineEdit" name="field_spec_volumeAttributesClassName" />
+              </item>
+              <item row="7" column="0">
+               <widget class="QLabel" name="field_spec_volumeNameLabel">
+                <property name="text">
+                 <string>Bind to PV name</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="7" column="1">
+               <widget class="QLineEdit" name="field_spec_volumeName" />
+              </item>
+              <item row="8" column="0">
+               <widget class="QLabel" name="field_spec_dataSource_apiGroupLabel">
+                <property name="text">
+                 <string>Data source / apiGroup</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="8" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSource_apiGroup" />
+              </item>
+              <item row="9" column="0">
+               <widget class="QLabel" name="field_spec_dataSource_kindLabel">
+                <property name="text">
+                 <string>Data source / kind</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="9" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSource_kind" />
+              </item>
+              <item row="10" column="0">
+               <widget class="QLabel" name="field_spec_dataSource_nameLabel">
+                <property name="text">
+                 <string>Data source / name</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="10" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSource_name" />
+              </item>
+              <item row="11" column="0">
+               <widget class="QLabel" name="field_spec_dataSourceRef_apiGroupLabel">
+                <property name="text">
+                 <string>Data source reference / apiGroup</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="11" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSourceRef_apiGroup" />
+              </item>
+              <item row="12" column="0">
+               <widget class="QLabel" name="field_spec_dataSourceRef_kindLabel">
+                <property name="text">
+                 <string>Data source reference / kind</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="12" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSourceRef_kind" />
+              </item>
+              <item row="13" column="0">
+               <widget class="QLabel" name="field_spec_dataSourceRef_nameLabel">
+                <property name="text">
+                 <string>Data source reference / name</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="13" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSourceRef_name" />
+              </item>
+              <item row="14" column="0">
+               <widget class="QLabel" name="field_spec_dataSourceRef_namespaceLabel">
+                <property name="text">
+                 <string>Data source reference / namespace</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="14" column="1">
+               <widget class="QLineEdit" name="field_spec_dataSourceRef_namespace" />
+              </item>
+              <item row="15" column="0" colspan="2">
+               <spacer name="spacer1">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="section2Page">
+         <attribute name="label">
+          <string>Selector</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="section2Layout">
+          <item>
+           <widget class="QScrollArea" name="section2Scroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="section2Content">
+             <layout class="QGridLayout" name="section2ContentLayout">
+              <item row="0" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_selector_matchLabels">
+                <property name="title">
+                 <string>Match labels</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_selector_matchLabelsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_selector_matchLabelsAdd">
+                   <property name="text">
+                    <string>Add match label</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_selector_matchLabelsRows">
+                   <layout class="QVBoxLayout" name="field_spec_selector_matchLabelsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_selector_matchLabelsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_selector_matchExpressions">
+                <property name="title">
+                 <string>Match expressions</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_selector_matchExpressionsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_selector_matchExpressionsAdd">
+                   <property name="text">
+                    <string>Add match expression</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_selector_matchExpressionsRows">
+                   <layout class="QVBoxLayout" name="field_spec_selector_matchExpressionsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_selector_matchExpressionsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="2" column="0" colspan="2">
+               <spacer name="spacer2">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections />
+</ui>

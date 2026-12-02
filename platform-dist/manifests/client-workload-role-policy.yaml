@@ -1,0 +1,40 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: platform-client-workload-role
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - roles
+  matchConditions:
+  - name: admin-api
+    expression: request.userInfo.username == 'system:serviceaccount:admin-api:admin-api-sa'
+  validations:
+  - expression: namespaceObject != null && has(namespaceObject.metadata.labels) &&
+      'platform-client' in namespaceObject.metadata.labels && namespaceObject.metadata.labels['platform-client']
+      == 'true' && object.metadata.name == 'platform-workload' && size(object.rules)
+      == 1 && object.rules.all(r, has(r.apiGroups) && r.apiGroups == [''] && has(r.resources)
+      && size(r.resources) == 2 && r.resources.all(x, x in ['pods','services']) &&
+      'pods' in r.resources && 'services' in r.resources && size(r.verbs) == 2 &&
+      'get' in r.verbs && 'list' in r.verbs && (!has(r.resourceNames) || size(r.resourceNames)
+      == 0) && (!has(r.nonResourceURLs) || size(r.nonResourceURLs) == 0))
+    message: Only the fixed platform-workload read-only Role is allowed.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: platform-client-workload-role
+spec:
+  policyName: platform-client-workload-role
+  validationActions:
+  - Deny
+  - Audit

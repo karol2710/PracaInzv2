@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ResourceEditDialog</class>
+ <widget class="QDialog" name="ResourceEditDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>980</width><height>740</height></rect></property>
+  <property name="windowTitle"><string>Edit Resource</string></property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <item><widget class="QLabel" name="resourceTitle"><property name="text"><string>Resource</string></property></widget></item>
+   <item><widget class="QSplitter" name="splitter">
+    <property name="orientation"><enum>Qt::Orientation::Vertical</enum></property>
+    <widget class="QTreeWidget" name="fieldTree">
+     <property name="alternatingRowColors"><bool>true</bool></property>
+     <column><property name="text"><string>Field</string></property></column>
+     <column><property name="text"><string>Type</string></property></column>
+     <column><property name="text"><string>Current value</string></property></column>
+    </widget>
+    <widget class="QGroupBox" name="fieldGroup">
+     <property name="title"><string>Field configuration</string></property>
+     <layout class="QVBoxLayout" name="fieldLayout">
+      <item><widget class="QLabel" name="fieldHelp"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Select a field to edit.</string></property></widget></item>
+      <item><layout class="QFormLayout" name="formLayout">
+       <item row="0" column="0"><widget class="QLabel" name="nameLabel"><property name="text"><string>New child name:</string></property></widget></item>
+       <item row="0" column="1"><widget class="QLineEdit" name="fieldName"/></item>
+       <item row="1" column="0"><widget class="QLabel" name="typeLabel"><property name="text"><string>Type:</string></property></widget></item>
+       <item row="1" column="1"><widget class="QComboBox" name="fieldType">
+        <item><property name="text"><string>String</string></property></item>
+        <item><property name="text"><string>Number</string></property></item>
+        <item><property name="text"><string>Boolean</string></property></item>
+        <item><property name="text"><string>Object</string></property></item>
+        <item><property name="text"><string>Array</string></property></item>
+        <item><property name="text"><string>Null</string></property></item>
+       </widget></item>
+       <item row="2" column="0"><widget class="QLabel" name="valueLabel"><property name="text"><string>Value:</string></property></widget></item>
+       <item row="2" column="1"><widget class="QPlainTextEdit" name="fieldValue"><property name="minimumSize"><size><width>0</width><height>70</height></size></property></widget></item>
+      </layout></item>
+      <item><layout class="QHBoxLayout" name="fieldButtons">
+       <item><widget class="QPushButton" name="BapplyField"><property name="text"><string>Apply value</string></property></widget></item>
+       <item><widget class="QPushButton" name="BaddChild"><property name="text"><string>Add child</string></property></widget></item>
+       <item><widget class="QPushButton" name="BremoveField"><property name="text"><string>Remove field</string></property></widget></item>
+      </layout></item>
+     </layout>
+    </widget>
+   </widget></item>
+   <item><layout class="QHBoxLayout" name="actions">
+    <item><widget class="QPushButton" name="Bpreview"><property name="text"><string>Preview JSON</string></property></widget></item>
+    <item><spacer name="spacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item>
+    <item><widget class="QPushButton" name="Bsave"><property name="text"><string>Save changes</string></property></widget></item>
+    <item><widget class="QPushButton" name="Bcancel"><property name="text"><string>Cancel</string></property><property name="default"><bool>true</bool></property></widget></item>
+   </layout></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

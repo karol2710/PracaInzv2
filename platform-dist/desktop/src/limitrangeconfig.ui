@@ -1,0 +1,324 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<ui version="4.0">
+ <class>LimitRangeConfig</class>
+ <widget class="QWidget" name="LimitRangeConfig">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>540</width>
+    <height>520</height>
+   </rect>
+  </property>
+  <property name="maximumSize">
+   <size>
+    <width>540</width>
+    <height>16777215</height>
+   </size>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QToolButton" name="hideResource">
+     <property name="text">
+      <string>LimitRange</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="resourceWidget">
+     <layout class="QVBoxLayout" name="bodyLayout">
+      <item>
+       <widget class="QToolBox" name="toolBox">
+        <property name="currentIndex">
+         <number>0</number>
+        </property>
+        <widget class="QWidget" name="metaPage">
+         <attribute name="label">
+          <string>Metadata</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="metaLayout">
+          <item>
+           <widget class="QScrollArea" name="metaScroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="metaContent">
+             <layout class="QGridLayout" name="metaContentLayout">
+              <item row="0" column="0">
+               <widget class="QLabel" name="nameLabel">
+                <property name="text">
+                 <string>Name:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLineEdit" name="metaName" />
+              </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="namespaceLabel">
+                <property name="text">
+                 <string>Namespace:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QLineEdit" name="metaNamespace">
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="field_apiVersionDisplayLabel">
+                <property name="text">
+                 <string>API version:</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLineEdit" name="field_apiVersionDisplay">
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+                <property name="text">
+                 <string>v1</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="field_deletionGraceDisplayLabel">
+                <property name="text">
+                 <string>Deletion grace period (s):</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QLineEdit" name="field_deletionGraceDisplay">
+                <property name="placeholderText">
+                 <string>Server-managed</string>
+                </property>
+                <property name="readOnly">
+                 <bool>true</bool>
+                </property>
+                <property name="enabled">
+                 <bool>false</bool>
+                </property>
+                <property name="toolTip">
+                 <string>Set by Kubernetes when deleting a resource; not a CREATE field.</string>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_annotations">
+                <property name="title">
+                 <string>Annotations</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_annotationsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_annotationsAdd">
+                   <property name="text">
+                    <string>Add annotation</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_annotationsRows">
+                   <layout class="QVBoxLayout" name="field_annotationsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_annotationsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="5" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_labels">
+                <property name="title">
+                 <string>Labels</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_labelsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_labelsAdd">
+                   <property name="text">
+                    <string>Add label</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_labelsRows">
+                   <layout class="QVBoxLayout" name="field_labelsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_labelsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="6" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_ownerReferences">
+                <property name="title">
+                 <string>Owner references</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_ownerReferencesLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_ownerReferencesAdd">
+                   <property name="text">
+                    <string>Add owner reference</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_ownerReferencesRows">
+                   <layout class="QVBoxLayout" name="field_ownerReferencesRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_ownerReferencesEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="7" column="0" colspan="2">
+               <spacer name="spacer0">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="section1Page">
+         <attribute name="label">
+          <string>Spec</string>
+         </attribute>
+         <layout class="QVBoxLayout" name="section1Layout">
+          <item>
+           <widget class="QScrollArea" name="section1Scroll">
+            <property name="widgetResizable">
+             <bool>true</bool>
+            </property>
+            <property name="minimumSize">
+             <size>
+              <width>0</width>
+              <height>330</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>16777215</width>
+              <height>460</height>
+             </size>
+            </property>
+            <widget class="QWidget" name="section1Content">
+             <layout class="QGridLayout" name="section1ContentLayout">
+              <item row="0" column="0" colspan="2">
+               <widget class="QGroupBox" name="field_spec_limits">
+                <property name="title">
+                 <string>Limit items</string>
+                </property>
+                <layout class="QVBoxLayout" name="field_spec_limitsLayout">
+                 <item>
+                  <widget class="QPushButton" name="field_spec_limitsAdd">
+                   <property name="text">
+                    <string>Add limit</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QWidget" name="field_spec_limitsRows">
+                   <layout class="QVBoxLayout" name="field_spec_limitsRowsLayout" />
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="field_spec_limitsEmpty">
+                   <property name="text">
+                    <string>Include empty collection</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
+              </item>
+              <item row="1" column="0" colspan="2">
+               <spacer name="spacer1">
+                <property name="orientation">
+                 <enum>Qt::Orientation::Vertical</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Expanding</enum>
+                </property>
+                <property name="sizeHint">
+                 <size>
+                  <width>0</width>
+                  <height>10</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections />
+</ui>
