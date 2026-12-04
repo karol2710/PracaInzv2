@@ -12,6 +12,7 @@ qt_add_executable(appv3
     WIN32 MACOSX_BUNDLE
     clientinfoeditdialog.cpp clientinfoeditdialog.h clientinfoeditdialog.ui
     main.cpp
+    platformconnection.cpp platformconnection.h
     mainwindow.cpp
     mainwindow.h
     mainwindow.ui
@@ -45,6 +46,10 @@ target_link_libraries(appv3
         Qt${QT_VERSION_MAJOR}::Widgets
         Qt${QT_VERSION_MAJOR}::Network
 )
+
+if(WIN32)
+    target_link_libraries(appv3 PRIVATE crypt32)
+endif()
 
 install(TARGETS appv3
     BUNDLE  DESTINATION .

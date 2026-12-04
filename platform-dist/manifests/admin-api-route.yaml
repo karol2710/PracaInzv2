@@ -5,11 +5,9 @@ metadata:
   namespace: admin-api
 spec:
   parentRefs:
-    - name: platform-gateway
+    - name: admin-gateway
       namespace: envoy-gateway-system
-      sectionName: http
-  hostnames:
-    - "api.twoja-domena.local"
+      sectionName: https
   rules:
     - matches:
         - path:

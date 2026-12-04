@@ -10,7 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
-#include <QSettings>
+#include "platformconnection.h"
 #include <QLineEdit>
 #include <QDebug>
 #include <QJsonArray>
@@ -27,19 +27,7 @@ LogIn::LogIn(QWidget *parent)
     // Hasło ma być ukryte.
     ui->PasswordInput->setEchoMode(QLineEdit::Password);
 
-    // Konfiguracja adresu API.
-    QSettings settings("PracaInz", "KubernetesManager");
-
-    apiBaseUrl = QUrl(
-        settings.value(
-                    "api/baseUrl",
-                    "https://api.twoja-domena.local/"
-                    ).toString()
-        );
-
-    if (!apiBaseUrl.path().endsWith('/')) {
-        apiBaseUrl.setPath(apiBaseUrl.path() + '/');
-    }
+    apiBaseUrl = platformApiBaseUrl();
 
     // Jeden manager sieciowy dla całego okna.
     networkManager = new QNetworkAccessManager(this);
@@ -86,7 +74,8 @@ void LogIn::checkApiConnection()
         );
 
     QNetworkRequest request(healthUrl);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    configurePlatformRequest(request);
+    request.setTransferTimeout(15000);
     request.setHeader(
         QNetworkRequest::ContentTypeHeader,
         "application/json"
@@ -128,7 +117,8 @@ void LogIn::checkApiConnection()
                     }
 
                 } else {
-                    message = "Brak połączenia z API";
+                    message = reply->error() == QNetworkReply::SslHandshakeFailedError ? "Błąd certyfikatu TLS" : "Brak połączenia z API";
+                    connectionStatusLabel->setToolTip(reply->errorString());
                     qDebug() << "API error:" << reply->errorString();
                 }
 
@@ -214,7 +204,8 @@ void LogIn::performLogin(
         );
 
     QNetworkRequest request(loginUrl);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    configurePlatformRequest(request);
+    request.setTransferTimeout(15000);
 
     request.setHeader(
         QNetworkRequest::ContentTypeHeader,

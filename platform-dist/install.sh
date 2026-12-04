@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fresh RKE2 only. No uninstall, no RKE2 restart, no automatic upgrades.
+# Fresh RKE2 only. Separate uninstall.sh handles destructive cleanup. No automatic upgrades.
 set -Eeuo pipefail
 umask 077
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -41,6 +41,10 @@ assert E['KUBECONFIG'].startswith('/'),'KUBECONFIG musi być ścieżką absolutn
 for k in ('LOCAL_CA_DURATION','LOCAL_CA_RENEW_BEFORE','ADMIN_CERT_DURATION','ADMIN_CERT_RENEW_BEFORE'): assert re.fullmatch(r'[1-9][0-9]*h',E[k]),k
 assert int(E['LOCAL_CA_DURATION'][:-1])>int(E['LOCAL_CA_RENEW_BEFORE'][:-1]); assert int(E['ADMIN_CERT_DURATION'][:-1])>int(E['ADMIN_CERT_RENEW_BEFORE'][:-1])
 assert int(E['LONGHORN_REPLICAS'])>=1
+assert int(E['LONGHORN_CSI_REPLICAS'])>=1
+assert 1<=int(E['LONGHORN_INSTANCE_CPU_PERCENT'])<=100
+assert int(E['CPU_RESERVE_M'])>=0
+for k in ('API_CPU_REQUEST','POSTGRES_CPU_REQUEST','SEAWEEDFS_CPU_REQUEST','ENVOY_PROXY_CPU_REQUEST'): assert re.fullmatch(r'[1-9][0-9]*m',E[k]),k
 for k in ('HELM_ENABLED','MANUAL_CLUSTER_RESOURCES_ENABLED','CLIENT_DELETION_ENABLED'): assert E[k] in ('true','false'),k
 assert E['HELM_ENABLED']=='false' or E['HELM_ALLOWED_HOSTS'],'Brak allowlisty Helm'
 for k in ('POSTGRES_SIZE','SEAWEEDFS_SIZE'): assert re.fullmatch('[1-9][0-9]*Gi',E[k]),k
@@ -58,15 +62,19 @@ exec 9>state/install.lock
 flock -n 9 || { echo 'Instalator już pracuje'; exit 1; }
 SECRET_TMP=''
 trap 'if [[ -n ${SECRET_TMP:-} ]]; then rm -rf -- "$SECRET_TMP"; fi' EXIT
-trap 'echo "BŁĄD instalacji (linia $LINENO). Sprawdź komunikat. Nie usuwaj PVC ani Secretów; po naprawie ponów install.sh z tym samym plikiem." >&2' ERR
+diagnose(){ local rc=$1 line=$2; trap - ERR; set +e; echo "BŁĄD instalacji (linia $line, kod $rc). Zachowaj state, PVC i Secrety. Po naprawie ponów ten sam instalator." >&2; kubectl get pods -A -o wide >&2; kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40 >&2; python3 manifests/cpu-audit.py >&2; exit "$rc"; }
+trap 'diagnose "$?" "$LINENO"' ERR
 log(){ printf '\n===== %s =====\n' "$*"; }
 die(){ echo "$*" >&2; exit 1; }
 step(){ local n=$1; shift; if [[ -f state/$n.done ]]; then log "Pominięto zakończony krok $n"; else log "$n"; "$@"; touch "state/$n.done"; fi; }
-for c in kubectl python3 openssl curl tar sha256sum; do command -v "$c" >/dev/null || die "Brak $c"; done
+for c in kubectl python3 openssl curl tar sha256sum flock base64; do command -v "$c" >/dev/null || die "Brak $c"; done
 python3 -c 'import yaml' 2>/dev/null || { apt-get update; apt-get install -y python3-yaml; }
 [[ -r "$KUBECONFIG" ]] || die 'Brak kubeconfig RKE2'
 kubectl get nodes -o wide
+python3 manifests/cpu-audit.py
 kubectl wait --for=condition=Ready nodes --all --timeout=120s
+# Validate topology before writing the permanent installation marker.
+kubectl get nodes -o json | python3 -c 'import json,sys,os; nodes=json.load(sys.stdin)["items"]; targets=os.environ["NODE_SSH_TARGETS"].split(); assert not targets or len(set(targets))==len(targets)==len(nodes),"NODE_SSH_TARGETS must contain one unique target for each node. Choose the correct platform.conf before installing."'
 kubectl get nodes -o json | python3 -c 'import json,sys,ipaddress; ranges=[ipaddress.ip_network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]; o=json.load(sys.stdin); cidrs=[ipaddress.ip_network(c) for n in o["items"] for c in n["spec"].get("podCIDRs",[])]; assert cidrs and all(c.version==4 and any(c.subnet_of(r) for r in ranges) for c in cidrs),"Wymagany prywatny IPv4 Pod CIDR zgodny z wbudowaną NetworkPolicy."' 
 kubectl auth can-i create clusterroles | grep -qx yes || die 'Wymagany administrator klastra'
 # Require a normal RKE2 base with bundled metrics/snapshot APIs; never overwrite existing controllers.
@@ -74,7 +82,7 @@ for crd in volumesnapshots.snapshot.storage.k8s.io volumesnapshotcontents.snapsh
 kubectl get daemonsets -n kube-system -o json | python3 -c 'import json,sys; assert any(any(t in x["metadata"]["name"] for t in ("canal","calico","cilium")) for x in json.load(sys.stdin)["items"]),"Wymagane CNI z NetworkPolicy (Canal/Calico/Cilium)"'
 kubectl get apiservice v1beta1.metrics.k8s.io >/dev/null || die 'Brak Metrics API RKE2'
 kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=120s
-HASH=$({ sha256sum "$CONF" "$CLUSTER_SCHEMA_FILE"; if [[ -n $APPARMOR_PROFILE_FILE ]]; then sha256sum "$APPARMOR_PROFILE_FILE"; fi; } | sha256sum | cut -d' ' -f1)
+HASH=$({ sha256sum < "$CONF"; sha256sum "$CLUSTER_SCHEMA_FILE"; if [[ -n $APPARMOR_PROFILE_FILE ]]; then sha256sum "$APPARMOR_PROFILE_FILE"; fi; find manifests migrations -type f ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum; sha256sum install.sh; } | sha256sum | cut -d' ' -f1)
 CLUSTER_UID=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
 if [[ -f state/identity ]]; then
  [[ $(cat state/identity) == "$CLUSTER_UID $HASH" ]] || die 'Zmieniono klaster lub konfigurację. Nie używaj starego katalogu state.'
@@ -171,12 +179,13 @@ ns(){
  kubectl create namespace "$1" --dry-run=client -o yaml | kubectl apply -f -
  case "$1" in metallb-system|longhorn-system|velero) kubectl label ns "$1" pod-security.kubernetes.io/enforce=privileged --overwrite;; esac
 }
-chart(){ local release=$1 ref=$2 namespace=$3 version=$4; shift 4; helm upgrade --install "$release" "$ref" -n "$namespace" --version "$version" --wait --timeout 15m "$@"; }
+chart(){ local release=$1 ref=$2 namespace=$3 version=$4; shift 4; PLATFORM_CPU_COMPONENT="$release" helm upgrade --install "$release" "$ref" -n "$namespace" --version "$version" --post-renderer "$ROOT/manifests/cpu-profile.py" --wait --timeout 20m "$@"; }
 apply(){ kubectl apply -f "$1"; }
 step hosts prepare_hosts
 step tools install_tools
 python3 manifests/render.py state/rendered
 install_network(){
+ # Resource versions and conditions are checked before dependent stages.
  ns metallb-system; ns envoy-gateway-system; ns cert-manager
  helm repo add metallb https://metallb.github.io/metallb --force-update
  helm repo add jetstack https://charts.jetstack.io --force-update
@@ -207,11 +216,12 @@ install_network(){
  fi
 }
 step network install_network
+python3 manifests/cpu-audit.py
 install_storage(){
  ns longhorn-system
  helm repo add longhorn https://charts.longhorn.io --force-update
  helm repo update longhorn
- chart longhorn longhorn/longhorn longhorn-system "$LONGHORN_VERSION" \
+ chart longhorn longhorn/longhorn longhorn-system "$LONGHORN_VERSION" -f state/rendered/longhorn-values.yaml \
    --set defaultSettings.replicaAutoBalance=least-effort \
    --set persistence.defaultClassReplicaCount="$LONGHORN_REPLICAS" \
    --set defaultSettings.storageMinimalAvailablePercentage="$LONGHORN_MIN_FREE_PERCENT" \
@@ -221,6 +231,10 @@ install_storage(){
  kubectl rollout status deployment/longhorn-driver-deployer -n longhorn-system --timeout=600s
  for i in {1..60}; do if kubectl get csidriver driver.longhorn.io >/dev/null 2>&1; then break; fi; sleep 5; done
  kubectl get csidriver driver.longhorn.io >/dev/null
+ for name in csi-attacher csi-provisioner csi-resizer csi-snapshotter; do
+   kubectl -n longhorn-system rollout status deployment/"$name" --timeout=600s
+ done
+ kubectl -n longhorn-system rollout status daemonset/longhorn-csi-plugin --timeout=600s
  if [[ -z $(kubectl -n longhorn-system get secret longhorn-crypto --ignore-not-found -o name) ]]; then
   # Pipe secret manifest directly; never print key or put it in configuration.
   python3 - <<'PY' | kubectl create -f - >/dev/null
@@ -238,6 +252,7 @@ for n in o["items"]:
 assert len(set(good))>=r,"Za mało przestrzeni dla infrastruktury + 8GiB zapasu na węzeł. Rozszerz dyski."'
 }
 step storage install_storage
+python3 manifests/cpu-audit.py
 install_backup(){
  ns seaweedfs; ns velero
  # Persist S3 credentials as a Kubernetes Secret, for safe resume without key rotation.
@@ -251,31 +266,37 @@ PY
  kubectl -n seaweedfs get secret platform-s3-bootstrap -o jsonpath='{.data.secretKey}' | base64 -d > "$tmp/key"
  python3 - "$tmp" <<'PY'
 import sys,pathlib,os,yaml
-p=pathlib.Path(sys.argv[1]); key=(p/'key').read_text(); (p/'credentials').write_text('[default]\naws_access_key_id=velero\naws_secret_access_key='+key+'\n');(p/'values.yaml').write_text(yaml.safe_dump({'allInOne':{'enabled':True,'replicas':1,'data':{'type':'persistentVolumeClaim','size':os.environ['SEAWEEDFS_SIZE'],'storageClass':'platform-storageclass'},'s3':{'enabled':True,'enableAuth':True,'createBuckets':[{'name':os.environ['S3_BUCKET'],'anonymousRead':False}]},'service':{'type':'ClusterIP'},'updateStrategy':{'type':'Recreate'},'resources':{'requests':{'memory':os.environ['SEAWEEDFS_MEMORY_REQUEST']},'limits':{'memory':os.environ['SEAWEEDFS_MEMORY_LIMIT']}}},'master':{'enabled':False},'volume':{'enabled':False},'filer':{'enabled':False},'s3':{'enabled':False,'credentials':{'admin':{'accessKey':'velero','secretKey':key}}}}))
+p=pathlib.Path(sys.argv[1]); key=(p/'key').read_text(); (p/'credentials').write_text('[default]\naws_access_key_id=velero\naws_secret_access_key='+key+'\n');(p/'values.yaml').write_text(yaml.safe_dump({'allInOne':{'enabled':True,'replicas':1,'data':{'type':'persistentVolumeClaim','size':os.environ['SEAWEEDFS_SIZE'],'storageClass':'platform-storageclass'},'s3':{'enabled':True,'enableAuth':True,'createBuckets':[{'name':os.environ['S3_BUCKET'],'anonymousRead':False}]},'service':{'type':'ClusterIP'},'updateStrategy':{'type':'Recreate'},'resources':{'requests':{'cpu':os.environ['SEAWEEDFS_CPU_REQUEST'],'memory':os.environ['SEAWEEDFS_MEMORY_REQUEST']},'limits':{'memory':os.environ['SEAWEEDFS_MEMORY_LIMIT']}}},'master':{'enabled':False},'volume':{'enabled':False},'filer':{'enabled':False},'s3':{'enabled':False,'credentials':{'admin':{'accessKey':'velero','secretKey':key}}}}))
 PY
  helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm --force-update
  helm repo update seaweedfs
  if ! chart seaweedfs seaweedfs/seaweedfs seaweedfs "$SEAWEEDFS_VERSION" -f "$tmp/values.yaml" --wait-for-jobs; then rm -rf "$tmp"; return 1; fi
  velero install --crds-only --dry-run -o yaml | kubectl apply -f -
  kubectl wait --for=condition=Established crd/backupstoragelocations.velero.io --timeout=120s
- if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --use-volume-snapshots=false --dry-run -o yaml | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
- rm -rf "$tmp"; SECRET_TMP=''
  apply manifests/velero-node-agent-config.yaml
+ kubectl -n velero create configmap platform-repo-maintenance --from-literal=config.json='{"global":{"podResources":{"cpuRequest":"100m","memoryRequest":"128Mi"}}}' --dry-run=client -o yaml | kubectl apply -f -
+ if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --node-agent-configmap=node-agent-config --repo-maintenance-job-configmap=platform-repo-maintenance --use-volume-snapshots=false --velero-pod-cpu-request=100m --node-agent-pod-cpu-request=100m --dry-run -o yaml | PLATFORM_CPU_COMPONENT=velero python3 manifests/cpu-profile.py | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
+ rm -rf "$tmp"; SECRET_TMP=''
  kubectl -n velero patch deployment velero --type=merge -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
- kubectl -n velero patch daemonset node-agent --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"node-agent","args":["node-agent","server","--features=EnableCSI","--node-agent-configmap=node-agent-config"]}]}}}}'
  kubectl rollout status deployment/velero -n velero --timeout=300s
  kubectl rollout status daemonset/node-agent -n velero --timeout=300s
  kubectl wait --for=jsonpath='{.status.phase}'=Available backupstoragelocation/default -n velero --timeout=300s
 }
 step backups install_backup
+python3 manifests/cpu-audit.py
 install_vpa(){
  command -v git >/dev/null || { apt-get update; apt-get install -y git; }
  [[ -d state/autoscaler ]] || git clone --depth 1 --branch "vertical-pod-autoscaler-$VPA_VERSION" https://github.com/kubernetes/autoscaler.git state/autoscaler
- (cd state/autoscaler/vertical-pod-autoscaler; bash hack/vpa-up.sh)
+ # Patch the upstream Deployment templates BEFORE starting their pods.
+ local -a vpa_files=(state/autoscaler/vertical-pod-autoscaler/deploy/*deployment.yaml)
+ [[ ${#vpa_files[@]} -ge 3 && -f ${vpa_files[0]} ]] || die 'Brak oczekiwanych manifestów VPA.'
+ PLATFORM_CPU_COMPONENT=vpa python3 manifests/cpu-profile.py "${vpa_files[@]}"
+ (cd state/autoscaler/vertical-pod-autoscaler; TAG="$VPA_VERSION" bash hack/vpa-up.sh)
  for d in vpa-admission-controller vpa-recommender vpa-updater; do kubectl rollout status deployment/$d -n kube-system --timeout=300s; done
  kubectl get crd verticalpodautoscalers.autoscaling.k8s.io
 }
 step vpa install_vpa
+python3 manifests/cpu-audit.py
 install_postgres(){
  ns admin-api
  if [[ -z $(kubectl -n admin-api get secret admin-postgres-secret --ignore-not-found -o name) ]]; then
@@ -285,7 +306,9 @@ print(json.dumps({'apiVersion':'v1','kind':'Secret','metadata':{'name':'admin-po
 PY
  fi
  apply state/rendered/postgres.yaml
- kubectl rollout status statefulset/admin-postgres -n admin-api --timeout=900s
+ kubectl rollout status statefulset/admin-postgres -n admin-api --timeout=1200s
+ kubectl exec -n admin-api admin-postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U admin_clients_user -d admin_clients -c 'SELECT 1' >/dev/null
+ kubectl exec -n admin-api admin-postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U admin_cluster_user -d admin_cluster -c 'SELECT 1' >/dev/null
 }
 step postgres install_postgres
 # Ledger + each original migration committed atomically. No replay if checksum matches.
@@ -295,7 +318,7 @@ migrate(){
  "${pg[@]}" -c 'CREATE TABLE IF NOT EXISTS public.platform_schema_migrations(name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())'
  local f n sha existing
  for f in "$@"; do
-  n=$(basename "$f"); sha=$(sha256sum "$f"|cut -d' ' -f1)
+  n=$(basename "$f"); [[ $n =~ ^[a-zA-Z0-9_.-]+[.]sql$ ]] || die "Niepoprawna nazwa migracji: $n"; sha=$(sha256sum "$f"|cut -d' ' -f1)
   existing=$("${pg[@]}" -At -c "SELECT sha256 FROM public.platform_schema_migrations WHERE name='$n'")
   if [[ -n $existing ]]; then [[ $existing == "$sha" ]] || die "Zmieniona migracja: $n"; continue; fi
   { sed -E '/^[[:space:]]*(BEGIN|COMMIT);[[:space:]]*\r?$/Id' "$f"; printf "\nINSERT INTO public.platform_schema_migrations(name,sha256) VALUES ('%s','%s');\n" "$n" "$sha"; } | "${pg[@]}" --single-transaction -f -
@@ -320,7 +343,7 @@ install_api(){
  fi
  apply state/rendered/api.yaml
  apply state/rendered/admin-route.yaml
- kubectl rollout status deployment/admin-api-deployment -n admin-api --timeout=300s
+ kubectl rollout status deployment/admin-api-deployment -n admin-api --timeout=600s
 }
 step api install_api
 create_admin(){
@@ -330,6 +353,8 @@ create_admin(){
   echo 'Utwórz pierwszego administratora. Hasło wpisujesz bezpośrednio w terminalu, nie zapisujemy go.'
   kubectl exec -it -n admin-api deployment/admin-api-deployment -- ./admin-api create-admin
  fi
+ count=$(kubectl exec -n admin-api admin-postgres-0 -- psql -X -At -v ON_ERROR_STOP=1 -U admin_clients_user -d admin_clients -c "SELECT count(*) FROM app_users WHERE role='admin' AND is_active")
+ [[ $count -gt 0 ]] || die 'Nie utworzono aktywnego administratora.'
 }
 step administrator create_admin
 install_db_timer(){
@@ -400,11 +425,11 @@ verify(){
  kubectl -n cert-manager get secret local-root-ca -o jsonpath='{.data.tls\.crt}' | base64 -d > desktop/site/ca.crt
  openssl x509 -in desktop/site/ca.crt -outform DER -out desktop/site/ca.cer
  openssl x509 -in desktop/site/ca.crt -noout -subject -fingerprint -sha256
- python3 - <<'PY'
-import hashlib,json,os,pathlib
-p=pathlib.Path('desktop/site/platform.json');p.write_text(json.dumps({'apiUrl':'https://'+os.environ['API_HOST']+'/','apiHost':os.environ['API_HOST'],'adminIp':os.environ['ADMIN_IP'],'publicIp':os.environ['PUBLIC_IP'],'caSha256':hashlib.sha256(p.with_name('ca.cer').read_bytes()).hexdigest()},indent=2)+'\n')
-PY
- curl --retry 8 --retry-connrefused --retry-all-errors --retry-delay 3 --connect-timeout 5 --max-time 20 --fail --show-error --silent --cacert desktop/site/ca.crt --resolve "$API_HOST:443:$ADMIN_IP" "https://$API_HOST/api/v1/health"
+ # Verify the exported CA carries the endpoint and can verify the IP certificate.
+ openssl x509 -in desktop/site/ca.crt -noout -checkip "$ADMIN_IP" | grep -q 'does match' || die 'CA nie zawiera IP administracyjnego w SAN.'
+ curl --retry 8 --retry-connrefused --retry-all-errors --retry-delay 3 --connect-timeout 5 --max-time 20 --noproxy '*' --fail --show-error --silent --cacert desktop/site/ca.crt "https://$ADMIN_IP/api/v1/health" | python3 -c 'import json,sys; o=json.load(sys.stdin); assert o.get("status")=="ok",o; print(o)'
+ # Legacy DNS clients also retain the original server DNS SAN.
+ curl --retry 4 --retry-connrefused --connect-timeout 5 --max-time 20 --noproxy '*' --fail --show-error --silent --cacert desktop/site/ca.crt --resolve "$API_HOST:443:$ADMIN_IP" "https://$API_HOST/api/v1/health"
  echo
  local sa=system:serviceaccount:admin-api:admin-api-sa
  [[ $(kubectl auth can-i list clusterrolebindings --as="$sa") == yes ]]
@@ -424,9 +449,12 @@ PY
  kubectl logs -n admin-api deployment/admin-api-deployment --tail=40
  [[ $count -gt 0 && $roles -gt 0 ]] || die 'Synchronizacja zasobów lub RBAC nie zakończyła się poprawnie; zobacz logi API.'
  echo "Inventory: $count; dynamic RBAC rules: $roles"
+ local cpu_ok=false
+ for i in {1..12}; do if python3 manifests/cpu-audit.py --strict; then cpu_ok=true; break; fi; sleep 5; done
+ [[ $cpu_ok == true ]] || die 'Brak wymaganego zapasu CPU lub istnieją Pody bez przydziału. Instalacja nie jest oznaczona jako zakończona.'
  kubectl -n kube-system patch configmap platform-installation --type=merge -p '{"data":{"state":"installed"}}'
 }
 step finished verify
 log 'Instalacja platformy zakończona'
 echo "API: https://$API_HOST/ ($ADMIN_IP); publiczny Gateway: $PUBLIC_IP"
-echo 'Przenieś desktop/site (wyłącznie publiczny CA + konfiguracja) do instalatora Windows. Nie kopiuj katalogu state ani Secretów.'
+echo 'Przenieś tylko desktop/site/ca.cer LUB ca.crt do Windows. Nowy desktop odczyta IP z certyfikatu. Nie kopiuj state, Secretów ani klucza prywatnego.'

@@ -25,7 +25,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QMessageBox>
-#include <QSettings>
+#include "platformconnection.h"
 #include <QUrl>
 #include <QUuid>
 #include <QCryptographicHash>
@@ -452,8 +452,7 @@ void MainWindow::submitClientRequest(bool scanOnly)
         values = QJsonDocument(overrides).toJson(QJsonDocument::Compact);
     }
     if (values.size() > 5 * 1024 * 1024) { warn(tr("Values exceed 5 MiB.")); return; }
-    QSettings settings("PracaInz", "KubernetesManager");
-    QUrl base(settings.value("api/baseUrl", "https://api.twoja-domena.local/").toString());
+    QUrl base = platformApiBaseUrl();
     if (!base.isValid() || base.scheme() != "https" || base.host().isEmpty() ||
         !base.userInfo().isEmpty() || base.hasQuery() || base.hasFragment()) {
         warn(tr("API base URL must be a valid HTTPS address.")); return;
@@ -527,7 +526,7 @@ void MainWindow::submitClientRequest(bool scanOnly)
     request.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());
     if (!scanOnly) request.setRawHeader("Idempotency-Key",key);
     request.setRawHeader("Accept","application/json");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    configurePlatformRequest(request);
     QNetworkReply *reply = nullptr;
     if (values.isEmpty()) {
         request.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
@@ -724,8 +723,7 @@ void MainWindow::adminRequest(const QByteArray &method,const QString &id,const Q
 {
     if (m_sessionBusy || m_allowClose) return;
     if (m_adminBusy || m_accessToken.isEmpty()) return;
-    QSettings settings("PracaInz","KubernetesManager");
-    QUrl base(settings.value("api/baseUrl","https://api.twoja-domena.local/").toString());
+    QUrl base = platformApiBaseUrl();
     if (!base.isValid() || base.scheme()!="https" || base.host().isEmpty() || !base.userInfo().isEmpty() || base.hasQuery() || base.hasFragment()) {
         QMessageBox::warning(this,tr("Admin Management"),tr("Invalid HTTPS API address."));return;
     }
@@ -736,7 +734,7 @@ void MainWindow::adminRequest(const QByteArray &method,const QString &id,const Q
     req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());
     req.setRawHeader("Accept","application/json");
     req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    configurePlatformRequest(req);
     QNetworkReply *reply=nullptr;
     if (method=="GET") reply=m_network->get(req);
     else if (method=="DELETE") reply=m_network->deleteResource(req);
@@ -793,8 +791,7 @@ void MainWindow::adminRequest(const QByteArray &method,const QString &id,const Q
 namespace {
 QUrl manualResourceEndpoint(const QString &path)
 {
-    QSettings settings("PracaInz","KubernetesManager");
-    QUrl base(settings.value("api/baseUrl","https://api.twoja-domena.local/").toString());
+    QUrl base = platformApiBaseUrl();
     if(!base.isValid()||base.scheme()!="https"||base.host().isEmpty()||!base.userInfo().isEmpty()||base.hasQuery()||base.hasFragment())return QUrl();
     if(!base.path().endsWith('/'))base.setPath(base.path()+'/');
     return base.resolved(QUrl(path));
@@ -846,7 +843,7 @@ void MainWindow::refreshClientNamespaces()
     }
     const QString selected=ui->namespacesCombo->currentData().toString();
     ui->namespacesCombo->clear();ui->BaddResource->setEnabled(false);m_namespaceBusy=true;m_namespaceRefresh->setEnabled(false);ui->Bdeploy->setEnabled(false);updateResourceControls();
-    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");configurePlatformRequest(req);
     auto *reply=m_network->get(req);
     QTimer::singleShot(35000,reply,[reply](){if(!reply->isFinished())reply->abort();});
     connect(reply,&QNetworkReply::finished,this,[this,reply,selected](){
@@ -901,7 +898,7 @@ void MainWindow::previewResourceDeployment()
         QMessageBox confirm(QMessageBox::Warning,tr("Cluster-wide resource creation"),tr("These resources are global to the entire cluster, not a client namespace:\n%1\nProceed with creation?").arg(globalResources.join(QStringLiteral("\n"))),QMessageBox::Yes|QMessageBox::Cancel,this);
         confirm.setTextFormat(Qt::PlainText);confirm.setDefaultButton(QMessageBox::Cancel);if(confirm.exec()!=QMessageBox::Yes)return;
     }
-    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));configurePlatformRequest(req);
     m_resourceBusy=true;ui->resourceCreation->setEnabled(false);
     auto *reply=m_network->post(req,payload);QTimer::singleShot(195000,reply,[reply](){if(!reply->isFinished())reply->abort();});
     connect(reply,&QNetworkReply::finished,this,[this,reply](){
@@ -1037,7 +1034,7 @@ void MainWindow::cmRequest(const QByteArray &method,const QString &path,const QB
     if (m_sessionBusy || m_allowClose) return;
     if(m_cmBusy)return;const auto url=manualResourceEndpoint(path);if(url.isEmpty()||m_accessToken.isEmpty()||m_accessToken.contains('\r')||m_accessToken.contains('\n')){m_cmStatus->setText(tr("HTTPS API and valid login required."));return;}
     m_cmBusy=true;if(auto *b=findChild<QPushButton*>(QStringLiteral("BeditClientInfo")))b->setEnabled(false);ui->clientsManageCombo->setEnabled(false);ui->BreloadCMan->setEnabled(false);ui->BdeleteClient->setEnabled(false);m_cmTree->setEnabled(false);m_cmStatus->setText(tr("Request in progress..."));
-    QNetworkRequest req(url);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    QNetworkRequest req(url);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");configurePlatformRequest(req);
     auto *reply=m_network->sendCustomRequest(req,method,body);QTimer::singleShot(250000,reply,[reply](){if(!reply->isFinished())reply->abort();});
     connect(reply,&QNetworkReply::finished,this,[this,reply,done,method](){const auto data=reply->readAll();int code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();const bool ok=reply->error()==QNetworkReply::NoError&&code>=200&&code<300;reply->deleteLater();m_cmBusy=false;if(auto *b=findChild<QPushButton*>(QStringLiteral("BeditClientInfo")))b->setEnabled(!ui->clientsManageCombo->currentData().toString().isEmpty()&&QStringList{"active","suspended","failed","unverified"}.contains(ui->clientsManageCombo->currentData(Qt::UserRole+2).toString()));ui->clientsManageCombo->setEnabled(true);ui->BreloadCMan->setEnabled(true);ui->BdeleteClient->setEnabled(QStringList{"active","suspended","deleting"}.contains(ui->clientsManageCombo->currentData(Qt::UserRole+2).toString()));m_cmTree->setEnabled(true);if(!ok){const auto msg=manualError(code,data);m_cmStatus->setText(msg);if(method!="GET")QMessageBox::warning(this,tr("Client Management"),msg+tr("\nReload before retrying; the operation may be partially complete."));return;}m_cmStatus->clear();done(data);});
 }
@@ -1113,7 +1110,7 @@ void MainWindow::refreshSession()
     QNetworkRequest req(endpoint);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("Accept", "application/json");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    configurePlatformRequest(req);
     const QByteArray body = QJsonDocument(QJsonObject{{"refreshToken", m_refreshToken}}).toJson(QJsonDocument::Compact);
     setSessionBusy(true);
     auto *reply = m_network->post(req, body);
@@ -1168,7 +1165,7 @@ void MainWindow::logoutSession(bool returnToLogin)
     QNetworkRequest req(endpoint);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("Accept", "application/json");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    configurePlatformRequest(req);
     const QByteArray body = QJsonDocument(QJsonObject{{"refreshToken", m_refreshToken}}).toJson(QJsonDocument::Compact);
     setSessionBusy(true);
     auto *reply = m_network->post(req, body);

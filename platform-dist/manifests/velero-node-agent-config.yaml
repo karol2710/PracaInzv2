@@ -5,4 +5,4 @@ metadata:
   namespace: velero
 data:
   config.json: |
-    {"restorePVC":{"ignoreDelayBinding":true}}
+    {"restorePVC":{"ignoreDelayBinding":true},"podResources":{"cpuRequest":"150m","memoryRequest":"128Mi"}}

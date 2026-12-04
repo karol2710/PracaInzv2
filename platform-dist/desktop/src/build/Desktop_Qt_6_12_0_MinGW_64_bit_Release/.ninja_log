@@ -1,0 +1,32 @@
+# ninja log v7
+8	2423	8180952327133694	appv3_autogen/timestamp	338248069581fd6f
+8	2423	8180952327133694	appv3_autogen/mocs_compilation.cpp	338248069581fd6f
+8	2423	8180952327133694	E:/studia/Sem 7/Praca new/Aplikacja/PracaInzv2/platform-dist/desktop/src/build/Desktop_Qt_6_12_0_MinGW_64_bit_Release/appv3_autogen/timestamp	338248069581fd6f
+8	2423	8180952327133694	E:/studia/Sem 7/Praca new/Aplikacja/PracaInzv2/platform-dist/desktop/src/build/Desktop_Qt_6_12_0_MinGW_64_bit_Release/appv3_autogen/mocs_compilation.cpp	338248069581fd6f
+2436	5566	8180952328212111	CMakeFiles/appv3.dir/main.cpp.obj	c29b3b1bfdabf448
+2432	5887	8180952328166953	CMakeFiles/appv3.dir/clientinfoeditdialog.cpp.obj	d82f360d88b144f8
+2504	6212	8180952328879835	CMakeFiles/appv3.dir/configmapconfig.cpp.obj	1e61d778a3099ea9
+2454	6283	8180952328383916	CMakeFiles/appv3.dir/login.cpp.obj	81ccd762066a96ea
+2515	6426	8180952329000144	CMakeFiles/appv3.dir/httprouteconfig.cpp.obj	aad3a74875c2f459
+2476	6702	8180952328609436	CMakeFiles/appv3.dir/jobconfig.cpp.obj	200fa32f13c64788
+2510	6819	8180952328949946	CMakeFiles/appv3.dir/grpcrouteconfig.cpp.obj	297a4cae60aab5b8
+2498	6865	8180952328834790	CMakeFiles/appv3.dir/statefulsetconfig.cpp.obj	15201f83d41b2925
+2493	6953	8180952328769627	CMakeFiles/appv3.dir/replicasetconfig.cpp.obj	6bdec54b90c4a13d
+2428	7514	8180952328126955	CMakeFiles/appv3.dir/appv3_autogen/mocs_compilation.cpp.obj	3d53f221955f3678
+2522	7544	8180952329065235	CMakeFiles/appv3.dir/limitrangeconfig.cpp.obj	5747015171ba2c9f
+2449	7677	8180952328338872	CMakeFiles/appv3.dir/resourceeditdialog.cpp.obj	f2fab08a7c79e040
+2484	7814	8180952328684473	CMakeFiles/appv3.dir/cronjobconfig.cpp.obj	7746003c13e56963
+2466	7890	8180952328499179	CMakeFiles/appv3.dir/deploymentconfig.cpp.obj	5bdcccaa4a011663
+2470	8044	8180952328554292	CMakeFiles/appv3.dir/resourceformbase.cpp.obj	1c0c4d2dd9e368e8
+6212	9004	8180952365960708	CMakeFiles/appv3.dir/runtimeclassconfig.cpp.obj	2f93f0506e7ec15d
+6283	9085	8180952366677421	CMakeFiles/appv3.dir/secretconfig.cpp.obj	86bd401e7248e753
+5567	9108	8180952359511219	CMakeFiles/appv3.dir/persistentvolumeconfig.cpp.obj	aa20fe7b49edbb50
+5887	9257	8180952362713152	CMakeFiles/appv3.dir/persistentvolumeclaimconfig.cpp.obj	69168a22a0e35977
+6702	9481	8180952370865727	CMakeFiles/appv3.dir/volumeattributesclassconfig.cpp.obj	f2d85de0f7a789a7
+6426	9558	8180952368100357	CMakeFiles/appv3.dir/serviceconfig.cpp.obj	dcbac368f22d0810
+6819	9999	8180952372033108	CMakeFiles/appv3.dir/verticalpodautoscalerconfig.cpp.obj	2b1a862aa565a3e5
+2440	10028	8180952328252124	CMakeFiles/appv3.dir/platformconnection.cpp.obj	2a46746185dbd538
+6866	10050	8180952372502084	CMakeFiles/appv3.dir/horizontalpodautoscalerconfig.cpp.obj	c3609e7d134da1a4
+2445	14841	8180952328288821	CMakeFiles/appv3.dir/mainwindow.cpp.obj	f0b2bd19bf16eec7
+2461	17484	8180952328454029	CMakeFiles/appv3.dir/podconfig.cpp.obj	50a8d2f20c7168f3
+17484	17804	8180952478674010	appv3.exe	ebc75ec07417b713
