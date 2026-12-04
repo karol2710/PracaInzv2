@@ -6,6 +6,7 @@ import yaml
 
 DEFAULTS = {'metallb': 50, 'eg': 100, 'cert-manager': 50, 'longhorn': 50,
             'seaweedfs': 100, 'velero': 100, 'vpa': 50}
+SINGLE_DEFAULTS = {**DEFAULTS, 'metallb':25, 'eg':50, 'cert-manager':25, 'velero':50, 'vpa':25}
 NAMED = {'longhorn': {'longhorn-manager':100,'longhorn-global-manager':50,'longhorn-ui':30,'longhorn-driver-deployer':50},
          'velero': {'velero':100,'node-agent':100}}
 
@@ -26,7 +27,11 @@ def transform(doc, component):
     elif kind in ('Deployment','StatefulSet','DaemonSet','ReplicaSet','Job'): ps=spec['template']['spec']
     else: return doc
     for c in ps.get('containers',[])+ps.get('initContainers',[]):
-        n=NAMED.get(component,{}).get(c['name'],DEFAULTS[component])
+        profile=os.environ.get('PLATFORM_CPU_PROFILE','multi')
+        if profile not in ('single','multi'): raise ValueError('Unknown CPU profile '+profile)
+        defaults=SINGLE_DEFAULTS if profile=='single' else DEFAULTS
+        n=NAMED.get(component,{}).get(c['name'],defaults[component])
+        if profile=='single' and component=='velero': n=defaults[component]
         if component=='seaweedfs': n=int(millicpu(os.environ.get('SEAWEEDFS_CPU_REQUEST','100m')))
         r=c.setdefault('resources',{})
         lim=r.get('limits',{}).get('cpu')

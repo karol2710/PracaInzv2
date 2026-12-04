@@ -2,6 +2,7 @@
 """Offline regression tests; not a substitute for installing on a real RKE2/Windows host."""
 import importlib.util,json,os,pathlib,re,subprocess,tempfile,unittest,xml.etree.ElementTree as ET
 import yaml
+from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def mod(name):
     s=importlib.util.spec_from_file_location(name,ROOT/'manifests'/f'{name}.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
@@ -23,16 +24,48 @@ class Offline(unittest.TestCase):
                 route=docs('admin-route.yaml')[0]['spec'];self.assertNotIn('hostnames',route);self.assertEqual(route['parentRefs'][0]['name'],'admin-gateway')
                 g=next(x for x in docs('gateways.yaml') if x['kind']=='Gateway' and x['metadata']['name']=='admin-gateway')
                 listener=g['spec']['listeners'][0];self.assertNotIn('hostname',listener);self.assertEqual(listener['protocol'],'HTTPS');self.assertEqual(listener['allowedRoutes']['namespaces']['selector']['matchLabels']['kubernetes.io/metadata.name'],'admin-api')
-                self.assertEqual(docs('api.yaml')[0]['spec']['template']['spec']['containers'][0]['resources']['requests']['cpu'],'150m')
+                self.assertEqual(docs('api.yaml')[0]['spec']['template']['spec']['containers'][0]['resources']['requests']['cpu'],'100m' if replicas=='1' else '150m')
                 self.assertEqual(docs('postgres.yaml')[-1]['spec']['template']['spec']['containers'][0]['resources']['requests']['cpu'],'150m')
                 self.assertEqual(str(docs('storage.yaml')[0]['parameters']['numberOfReplicas']),replicas)
                 self.assertEqual(docs('storage.yaml')[0]['parameters']['encrypted'],'true')
                 csi=yaml.safe_load((p/'longhorn-values.yaml').read_text());self.assertEqual(csi['csi']['attacherReplicaCount'],1);self.assertEqual(len(json.loads(csi['defaultSettings']['systemManagedCSIComponentsResourceLimits'])),7)
+                self.assertEqual(csi['longhornGlobalManager']['replicas'],int(replicas))
+                self.assertEqual(json.loads(csi['defaultSettings']['guaranteedInstanceManagerCPU'])['v1'],'8' if replicas=='1' else '12')
+                for proxy in (x for x in docs('gateways.yaml') if x['kind']=='EnvoyProxy'):
+                    self.assertEqual(proxy['spec']['provider']['kubernetes']['envoyDeployment']['container']['resources']['requests']['cpu'],'50m' if replicas=='1' else '100m')
     def test_cpu_profile_keeps_limits_and_memory(self):
         d={'apiVersion':'apps/v1','kind':'Deployment','spec':{'template':{'spec':{'containers':[{'name':'app','resources':{'requests':{'cpu':'1','memory':'500Mi'},'limits':{'cpu':'30m','memory':'1Gi'}}}], 'initContainers':[{'name':'init'}]}}}}
         out=yaml.safe_load(cpu.render(yaml.safe_dump(d),'metallb'))['spec']['template']['spec']
         self.assertEqual(out['containers'][0]['resources'],{'requests':{'cpu':'30m','memory':'500Mi'},'limits':{'cpu':'30m','memory':'1Gi'}})
         self.assertEqual(out['initContainers'][0]['resources']['requests']['cpu'],'50m')
+    def test_single_profile_requests(self):
+        d={'kind':'Deployment','spec':{'template':{'spec':{'containers':[{'name':'velero','resources':{'requests':{'memory':'128Mi'},'limits':{'cpu':'1'}}}]}}}}
+        for component,expected in [('metallb',25),('eg',50),('cert-manager',25),('velero',50),('vpa',25)]:
+            with patch.dict(os.environ,{'PLATFORM_CPU_PROFILE':'single'}):
+                c=yaml.safe_load(cpu.render(yaml.safe_dump(d),component))['spec']['template']['spec']['containers'][0]
+                self.assertEqual(c['resources']['requests'],{'cpu':f'{expected}m','memory':'128Mi'})
+                self.assertEqual(c['resources']['limits']['cpu'],'1')
+    def test_measured_budget(self):
+        env=dict(API_CPU_REQUEST='100m',POSTGRES_CPU_REQUEST='150m',SEAWEEDFS_CPU_REQUEST='75m',ENVOY_PROXY_CPU_REQUEST='50m',LONGHORN_GLOBAL_MANAGER_REPLICAS='1',LONGHORN_CSI_REPLICAS='1',LONGHORN_INSTANCE_CPU_PERCENT='8')
+        with patch.dict(os.environ,env):
+            self.assertEqual(audit.single_platform_estimate(4000),1615)
+            self.assertEqual(4000-1575-audit.single_platform_estimate(4000),810)
+    def test_gateway_preflight(self):
+        g=mod('gateway-preflight')
+        items=[{'metadata':{'name':n+'.gateway.networking.k8s.io','annotations':{'gateway.networking.k8s.io/bundle-version':'v1.6.3'}},'status':{'conditions':[{'type':'Established','status':'True'}]}} for n in ('gatewayclasses','gateways','httproutes','grpcroutes','referencegrants','backendtlspolicies')]
+        self.assertIn('OK',g.validate(items))
+        items[0]['metadata']['annotations']['gateway.networking.k8s.io/bundle-version']='v1.4.0'
+        with self.assertRaises(ValueError):g.validate(items)
+        with self.assertRaises(ValueError):g.validate(items[1:])
+    def test_installer_regressions(self):
+        s=(ROOT/'install.sh').read_text()
+        self.assertIn('chmod 0755 manifests/cpu-profile.py',s)
+        self.assertIn('--set crds.gatewayAPI.enabled=false',s)
+        self.assertIn('--skip-crds --set crds.enabled=false',s)
+        self.assertNotIn('systemctl start platform-postgres-backup.service',s)
+        self.assertIn('TimeoutStartSec=${DB_BACKUP_TIMEOUT_SEC}s',s)
+        self.assertIn('chmod 0644 desktop/site/ca.crt desktop/site/ca.cer',s)
+        self.assertIn('cpu-audit.py --strict',s)
     def test_audit_scheduler_init_and_overhead(self):
         def c(m,side=False):return {'resources':{'requests':{'cpu':m}},**({'restartPolicy':'Always'} if side else {})}
         p={'spec':{'containers':[c('100m'),c('50m')],'initContainers':[c('40m',True),c('300m')],'overhead':{'cpu':'10m'}}}

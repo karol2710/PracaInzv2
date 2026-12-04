@@ -43,7 +43,11 @@ assert int(E['LOCAL_CA_DURATION'][:-1])>int(E['LOCAL_CA_RENEW_BEFORE'][:-1]); as
 assert int(E['LONGHORN_REPLICAS'])>=1
 assert int(E['LONGHORN_CSI_REPLICAS'])>=1
 assert 1<=int(E['LONGHORN_INSTANCE_CPU_PERCENT'])<=100
-assert int(E['CPU_RESERVE_M'])>=0
+assert int(E['CPU_RESERVE_M'])>=500, 'Minimalny zapas CPU: 500m'
+assert E['PLATFORM_CPU_PROFILE'] in ('single','multi')
+assert int(E['LONGHORN_GLOBAL_MANAGER_REPLICAS'])>=1
+assert 60<=int(E['DB_BACKUP_TIMEOUT_SEC'])<=86400
+assert E['ENVOY_VERSION']=='1.10.0', 'Ten pakiet jest przygotowany dla Envoy Gateway 1.10.0'
 for k in ('API_CPU_REQUEST','POSTGRES_CPU_REQUEST','SEAWEEDFS_CPU_REQUEST','ENVOY_PROXY_CPU_REQUEST'): assert re.fullmatch(r'[1-9][0-9]*m',E[k]),k
 for k in ('HELM_ENABLED','MANUAL_CLUSTER_RESOURCES_ENABLED','CLIENT_DELETION_ENABLED'): assert E[k] in ('true','false'),k
 assert E['HELM_ENABLED']=='false' or E['HELM_ALLOWED_HOSTS'],'Brak allowlisty Helm'
@@ -77,6 +81,8 @@ kubectl wait --for=condition=Ready nodes --all --timeout=120s
 kubectl get nodes -o json | python3 -c 'import json,sys,os; nodes=json.load(sys.stdin)["items"]; targets=os.environ["NODE_SSH_TARGETS"].split(); assert not targets or len(set(targets))==len(targets)==len(nodes),"NODE_SSH_TARGETS must contain one unique target for each node. Choose the correct platform.conf before installing."'
 kubectl get nodes -o json | python3 -c 'import json,sys,ipaddress; ranges=[ipaddress.ip_network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]; o=json.load(sys.stdin); cidrs=[ipaddress.ip_network(c) for n in o["items"] for c in n["spec"].get("podCIDRs",[])]; assert cidrs and all(c.version==4 and any(c.subnet_of(r) for r in ranges) for c in cidrs),"Wymagany prywatny IPv4 Pod CIDR zgodny z wbudowaną NetworkPolicy."' 
 kubectl auth can-i create clusterroles | grep -qx yes || die 'Wymagany administrator klastra'
+# RKE2 owns Gateway API. Do not downgrade/delete its CRDs or admission policy.
+python3 manifests/gateway-preflight.py
 # Require a normal RKE2 base with bundled metrics/snapshot APIs; never overwrite existing controllers.
 for crd in volumesnapshots.snapshot.storage.k8s.io volumesnapshotcontents.snapshot.storage.k8s.io volumesnapshotclasses.snapshot.storage.k8s.io; do kubectl get crd "$crd" >/dev/null || die "Brak $crd: włącz domyślny snapshot-controller RKE2 przed instalacją."; done
 kubectl get daemonsets -n kube-system -o json | python3 -c 'import json,sys; assert any(any(t in x["metadata"]["name"] for t in ("canal","calico","cilium")) for x in json.load(sys.stdin)["items"]),"Wymagane CNI z NetworkPolicy (Canal/Calico/Cilium)"'
@@ -93,6 +99,7 @@ else
   [[ -z $(kubectl get ns "$ns" --ignore-not-found -o name) ]] || die "Namespace $ns już istnieje. Instalator wyłącznie dla czystego klastra."
  done
  [[ $(kubectl get nodes -o json | python3 -c 'import sys,json; print(sum(not x.get("spec",{}).get("unschedulable",False) for x in json.load(sys.stdin)["items"]))') -ge $LONGHORN_REPLICAS ]] || die 'Za mało węzłów dla liczby replik.'
+ python3 manifests/cpu-audit.py --fresh-preflight
  echo 'Upewnij się, że IP są wolne, poza DHCP, a hosty mają zapas dysku (zalecane >= 60 GiB), RAM i dostęp do rejestrów.'
  read -r -p 'Potwierdź instalację w tym klastrze [TAK]: ' answer
  [[ $answer == TAK ]] || die 'Anulowano.'
@@ -183,6 +190,8 @@ chart(){ local release=$1 ref=$2 namespace=$3 version=$4; shift 4; PLATFORM_CPU_
 apply(){ kubectl apply -f "$1"; }
 step hosts prepare_hosts
 step tools install_tools
+# ZIP extraction on Windows/SCP may discard executable bits.
+chmod 0755 manifests/cpu-profile.py
 python3 manifests/render.py state/rendered
 install_network(){
  # Resource versions and conditions are checked before dependent stages.
@@ -196,7 +205,13 @@ install_network(){
  kubectl wait --for=condition=Established crd/ipaddresspools.metallb.io crd/l2advertisements.metallb.io --timeout=120s
  for i in {1..30}; do if kubectl apply --dry-run=server -f state/rendered/metallb.yaml >/dev/null 2>&1; then break; fi; sleep 2; done
  apply state/rendered/metallb.yaml
- chart eg oci://docker.io/envoyproxy/gateway-helm envoy-gateway-system "$ENVOY_VERSION"
+ # Install only Envoy-owned CRDs; leave the provider-managed Gateway API untouched.
+ helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm \
+   --version "$ENVOY_VERSION" --set crds.gatewayAPI.enabled=false \
+   --set crds.envoyGateway.enabled=true | kubectl apply --server-side -f -
+ kubectl wait --for=condition=Established crd/envoyproxies.gateway.envoyproxy.io \
+   crd/backendtrafficpolicies.gateway.envoyproxy.io --timeout=120s
+ chart eg oci://docker.io/envoyproxy/gateway-helm envoy-gateway-system "$ENVOY_VERSION" --skip-crds --set crds.enabled=false
  kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=300s
  chart cert-manager jetstack/cert-manager cert-manager "$CERT_MANAGER_VERSION" --set crds.enabled=true --set config.enableGatewayAPI=true
  kubectl rollout status deployment/cert-manager-webhook -n cert-manager --timeout=300s
@@ -228,6 +243,7 @@ install_storage(){
    --set defaultSettings.storageReservedPercentageForDefaultDisk="$LONGHORN_RESERVED_PERCENT" \
    --set defaultSettings.storageOverProvisioningPercentage="$LONGHORN_OVERPROVISION_PERCENT"
  kubectl rollout status daemonset/longhorn-manager -n longhorn-system --timeout=600s
+ kubectl rollout status deployment/longhorn-global-manager -n longhorn-system --timeout=600s
  kubectl rollout status deployment/longhorn-driver-deployer -n longhorn-system --timeout=600s
  for i in {1..60}; do if kubectl get csidriver driver.longhorn.io >/dev/null 2>&1; then break; fi; sleep 5; done
  kubectl get csidriver driver.longhorn.io >/dev/null
@@ -254,6 +270,8 @@ assert len(set(good))>=r,"Za mało przestrzeni dla infrastruktury + 8GiB zapasu 
 step storage install_storage
 python3 manifests/cpu-audit.py
 install_backup(){
+ local velero_cpu=100m
+ [[ $PLATFORM_CPU_PROFILE != single ]] || velero_cpu=50m
  ns seaweedfs; ns velero
  # Persist S3 credentials as a Kubernetes Secret, for safe resume without key rotation.
  if [[ -z $(kubectl -n seaweedfs get secret platform-s3-bootstrap --ignore-not-found -o name) ]]; then
@@ -275,7 +293,7 @@ PY
  kubectl wait --for=condition=Established crd/backupstoragelocations.velero.io --timeout=120s
  apply manifests/velero-node-agent-config.yaml
  kubectl -n velero create configmap platform-repo-maintenance --from-literal=config.json='{"global":{"podResources":{"cpuRequest":"100m","memoryRequest":"128Mi"}}}' --dry-run=client -o yaml | kubectl apply -f -
- if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --node-agent-configmap=node-agent-config --repo-maintenance-job-configmap=platform-repo-maintenance --use-volume-snapshots=false --velero-pod-cpu-request=100m --node-agent-pod-cpu-request=100m --dry-run -o yaml | PLATFORM_CPU_COMPONENT=velero python3 manifests/cpu-profile.py | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
+ if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --node-agent-configmap=node-agent-config --repo-maintenance-job-configmap=platform-repo-maintenance --use-volume-snapshots=false --velero-pod-cpu-request="$velero_cpu" --node-agent-pod-cpu-request="$velero_cpu" --dry-run -o yaml | PLATFORM_CPU_COMPONENT=velero python3 manifests/cpu-profile.py | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
  rm -rf "$tmp"; SECRET_TMP=''
  kubectl -n velero patch deployment velero --type=merge -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
  kubectl rollout status deployment/velero -n velero --timeout=300s
@@ -397,13 +415,15 @@ while IFS= read -r -d '' dir; do
 done < <(find "$BACKUP_DIR" -regextype posix-extended -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]{8}T[0-9]{6}Z' -mtime "+$RETENTION_DAYS" -print0)
 BACKUP_SCRIPT
  chmod 700 /usr/local/sbin/platform-postgres-backup
- cat > /etc/systemd/system/platform-postgres-backup.service <<'UNIT'
+ cat > /etc/systemd/system/platform-postgres-backup.service <<UNIT
 [Unit]
 Description=Platform PostgreSQL logical backup
 After=network-online.target
 [Service]
 Type=oneshot
 User=root
+TimeoutStartSec=${DB_BACKUP_TIMEOUT_SEC}s
+TimeoutStopSec=30s
 ExecStart=/usr/local/sbin/platform-postgres-backup
 UNIT
  cat > /etc/systemd/system/platform-postgres-backup.timer <<UNIT
@@ -416,14 +436,18 @@ Persistent=true
 WantedBy=timers.target
 UNIT
  systemctl daemon-reload
- systemctl start platform-postgres-backup.service
- systemctl enable --now platform-postgres-backup.timer
+ systemctl enable platform-postgres-backup.timer
+ systemctl start platform-postgres-backup.timer
+ systemctl is-active --quiet platform-postgres-backup.timer
+ echo 'Harmonogram backupu aktywny; instalator nie czeka na wykonanie kopii.' 
 }
 step db-timer install_db_timer
 verify(){
- mkdir -p desktop/site
+ install -d -m 0755 desktop/site
+ chmod 0755 desktop/site
  kubectl -n cert-manager get secret local-root-ca -o jsonpath='{.data.tls\.crt}' | base64 -d > desktop/site/ca.crt
  openssl x509 -in desktop/site/ca.crt -outform DER -out desktop/site/ca.cer
+ chmod 0644 desktop/site/ca.crt desktop/site/ca.cer
  openssl x509 -in desktop/site/ca.crt -noout -subject -fingerprint -sha256
  # Verify the exported CA carries the endpoint and can verify the IP certificate.
  openssl x509 -in desktop/site/ca.crt -noout -checkip "$ADMIN_IP" | grep -q 'does match' || die 'CA nie zawiera IP administracyjnego w SAN.'

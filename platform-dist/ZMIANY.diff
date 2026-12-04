@@ -1,761 +1,436 @@
---- original/manifests/velero-node-agent-config.yaml
-+++ modified/manifests/velero-node-agent-config.yaml
-@@ -5,4 +5,4 @@
-   namespace: velero
- data:
-   config.json: |
--    {"restorePVC":{"ignoreDelayBinding":true}}
-+    {"restorePVC":{"ignoreDelayBinding":true},"podResources":{"cpuRequest":"150m","memoryRequest":"128Mi"}}
---- original/manifests/admin-api-deployment.yaml
-+++ modified/manifests/admin-api-deployment.yaml
-@@ -58,7 +58,7 @@
-             periodSeconds: 20
-           resources:
-             requests:
--              cpu: 250m
-+              cpu: 150m
-               memory: 256Mi
-             limits:
-               cpu: "1"
---- original/desktop/src/CMakeLists.txt
-+++ modified/desktop/src/CMakeLists.txt
-@@ -12,6 +12,7 @@
-     WIN32 MACOSX_BUNDLE
-     clientinfoeditdialog.cpp clientinfoeditdialog.h clientinfoeditdialog.ui
-     main.cpp
-+    platformconnection.cpp platformconnection.h
-     mainwindow.cpp
-     mainwindow.h
-     mainwindow.ui
-@@ -46,6 +47,10 @@
-         Qt${QT_VERSION_MAJOR}::Network
- )
- 
-+if(WIN32)
-+    target_link_libraries(appv3 PRIVATE crypt32)
-+endif()
-+
- install(TARGETS appv3
-     BUNDLE  DESTINATION .
-     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
---- original/platform.conf
-+++ modified/platform.conf
-@@ -21,13 +21,13 @@
- CLUSTER_NAME=default
- CLUSTER_DOMAIN=cluster.local
- CLUSTER_SYNC_INTERVAL=5m
--API_CPU_REQUEST=250m
-+API_CPU_REQUEST=150m
- API_CPU_LIMIT=1
- API_MEMORY_REQUEST=256Mi
- API_MEMORY_LIMIT=1Gi
- POSTGRES_IMAGE=postgres:17.12-alpine
- POSTGRES_SIZE=10Gi
--POSTGRES_CPU_REQUEST=250m
-+POSTGRES_CPU_REQUEST=150m
- POSTGRES_CPU_LIMIT=1
- POSTGRES_MEMORY_REQUEST=256Mi
- POSTGRES_MEMORY_LIMIT=1Gi
-@@ -36,7 +36,7 @@
- SEAWEEDFS_MEMORY_LIMIT=1Gi
- S3_BUCKET=velero
- S3_REGION=us-east-1
--LONGHORN_REPLICAS=3
-+LONGHORN_REPLICAS=1
- LONGHORN_MIN_FREE_PERCENT=25
- LONGHORN_RESERVED_PERCENT=30
- LONGHORN_OVERPROVISION_PERCENT=100
-@@ -51,7 +51,7 @@
- HELM_VERSION=v3.22.1
- # SSH do wszystkich hostów Ubuntu (root lub konto z sudo -n). Nazwy/IP wg kubectl get nodes.
- # Puste = hosty przygotowane wcześniej; instalator nadal sprawdzi dostępność API i Longhorn.
--NODE_SSH_TARGETS='local root@worka root@workb'
-+NODE_SSH_TARGETS='local'
- # local oznacza węzeł, na którym uruchomiono instalator. Zmień konta SSH/nazwy węzłów.
- HOSTS_ALREADY_PREPARED=false
- # Na klastrze z regresją AppArmor użyj sprawdzonego pliku /etc/apparmor.d/platform-containerd-fixed
-@@ -70,3 +70,11 @@
- DB_BACKUP_RETENTION_DAYS=14
- DB_BACKUP_ONCALENDAR='*-*-* 00/6:00:00'
- # Administrator tworzony interaktywnie (login i hasło min. 12 znaków).
-+
-+# Profil pojedynczego węzła 4 vCPU. Nie ogranicza sumy chwilowego użycia CPU.
-+SEAWEEDFS_CPU_REQUEST=100m
-+ENVOY_PROXY_CPU_REQUEST=100m
-+LONGHORN_CSI_REPLICAS=1
-+LONGHORN_INSTANCE_CPU_PERCENT=12
-+CPU_RESERVE_M=500
-+# Limit 4 CPU na węzeł to założenie testowe; rzeczywiste allocatable kontrolowane na żywo.
---- original/manifests/admin-api-route.yaml
-+++ modified/manifests/admin-api-route.yaml
-@@ -5,11 +5,9 @@
-   namespace: admin-api
- spec:
-   parentRefs:
--    - name: platform-gateway
-+    - name: admin-gateway
-       namespace: envoy-gateway-system
--      sectionName: http
--  hostnames:
--    - "api.twoja-domena.local"
-+      sectionName: https
-   rules:
-     - matches:
-         - path:
---- original/desktop/src/login.cpp
-+++ modified/desktop/src/login.cpp
-@@ -10,7 +10,7 @@
- #include <QJsonDocument>
- #include <QJsonObject>
- #include <QMessageBox>
--#include <QSettings>
-+#include "platformconnection.h"
- #include <QLineEdit>
- #include <QDebug>
- #include <QJsonArray>
-@@ -27,19 +27,7 @@
-     // Hasło ma być ukryte.
-     ui->PasswordInput->setEchoMode(QLineEdit::Password);
- 
--    // Konfiguracja adresu API.
--    QSettings settings("PracaInz", "KubernetesManager");
--
--    apiBaseUrl = QUrl(
--        settings.value(
--                    "api/baseUrl",
--                    "https://api.twoja-domena.local/"
--                    ).toString()
--        );
--
--    if (!apiBaseUrl.path().endsWith('/')) {
--        apiBaseUrl.setPath(apiBaseUrl.path() + '/');
--    }
-+    apiBaseUrl = platformApiBaseUrl();
- 
-     // Jeden manager sieciowy dla całego okna.
-     networkManager = new QNetworkAccessManager(this);
-@@ -86,7 +74,8 @@
-         );
- 
-     QNetworkRequest request(healthUrl);
--    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-+    configurePlatformRequest(request);
-+    request.setTransferTimeout(15000);
-     request.setHeader(
-         QNetworkRequest::ContentTypeHeader,
-         "application/json"
-@@ -128,7 +117,8 @@
-                     }
- 
-                 } else {
--                    message = "Brak połączenia z API";
-+                    message = reply->error() == QNetworkReply::SslHandshakeFailedError ? "Błąd certyfikatu TLS" : "Brak połączenia z API";
-+                    connectionStatusLabel->setToolTip(reply->errorString());
-                     qDebug() << "API error:" << reply->errorString();
-                 }
- 
-@@ -214,7 +204,8 @@
-         );
- 
-     QNetworkRequest request(loginUrl);
--    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-+    configurePlatformRequest(request);
-+    request.setTransferTimeout(15000);
- 
-     request.setHeader(
-         QNetworkRequest::ContentTypeHeader,
---- original/install.sh
-+++ modified/install.sh
-@@ -1,5 +1,5 @@
- #!/usr/bin/env bash
--# Fresh RKE2 only. No uninstall, no RKE2 restart, no automatic upgrades.
-+# Fresh RKE2 only. Separate uninstall.sh handles destructive cleanup. No automatic upgrades.
- set -Eeuo pipefail
- umask 077
- ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-@@ -41,6 +41,10 @@
- for k in ('LOCAL_CA_DURATION','LOCAL_CA_RENEW_BEFORE','ADMIN_CERT_DURATION','ADMIN_CERT_RENEW_BEFORE'): assert re.fullmatch(r'[1-9][0-9]*h',E[k]),k
- assert int(E['LOCAL_CA_DURATION'][:-1])>int(E['LOCAL_CA_RENEW_BEFORE'][:-1]); assert int(E['ADMIN_CERT_DURATION'][:-1])>int(E['ADMIN_CERT_RENEW_BEFORE'][:-1])
+--- a/install.sh
++++ b/install.sh
+@@ -43,7 +43,11 @@
  assert int(E['LONGHORN_REPLICAS'])>=1
-+assert int(E['LONGHORN_CSI_REPLICAS'])>=1
-+assert 1<=int(E['LONGHORN_INSTANCE_CPU_PERCENT'])<=100
-+assert int(E['CPU_RESERVE_M'])>=0
-+for k in ('API_CPU_REQUEST','POSTGRES_CPU_REQUEST','SEAWEEDFS_CPU_REQUEST','ENVOY_PROXY_CPU_REQUEST'): assert re.fullmatch(r'[1-9][0-9]*m',E[k]),k
+ assert int(E['LONGHORN_CSI_REPLICAS'])>=1
+ assert 1<=int(E['LONGHORN_INSTANCE_CPU_PERCENT'])<=100
+-assert int(E['CPU_RESERVE_M'])>=0
++assert int(E['CPU_RESERVE_M'])>=500, 'Minimalny zapas CPU: 500m'
++assert E['PLATFORM_CPU_PROFILE'] in ('single','multi')
++assert int(E['LONGHORN_GLOBAL_MANAGER_REPLICAS'])>=1
++assert 60<=int(E['DB_BACKUP_TIMEOUT_SEC'])<=86400
++assert E['ENVOY_VERSION']=='1.10.0', 'Ten pakiet jest przygotowany dla Envoy Gateway 1.10.0'
+ for k in ('API_CPU_REQUEST','POSTGRES_CPU_REQUEST','SEAWEEDFS_CPU_REQUEST','ENVOY_PROXY_CPU_REQUEST'): assert re.fullmatch(r'[1-9][0-9]*m',E[k]),k
  for k in ('HELM_ENABLED','MANUAL_CLUSTER_RESOURCES_ENABLED','CLIENT_DELETION_ENABLED'): assert E[k] in ('true','false'),k
  assert E['HELM_ENABLED']=='false' or E['HELM_ALLOWED_HOSTS'],'Brak allowlisty Helm'
- for k in ('POSTGRES_SIZE','SEAWEEDFS_SIZE'): assert re.fullmatch('[1-9][0-9]*Gi',E[k]),k
-@@ -58,15 +62,19 @@
- flock -n 9 || { echo 'Instalator już pracuje'; exit 1; }
- SECRET_TMP=''
- trap 'if [[ -n ${SECRET_TMP:-} ]]; then rm -rf -- "$SECRET_TMP"; fi' EXIT
--trap 'echo "BŁĄD instalacji (linia $LINENO). Sprawdź komunikat. Nie usuwaj PVC ani Secretów; po naprawie ponów install.sh z tym samym plikiem." >&2' ERR
-+diagnose(){ local rc=$1 line=$2; trap - ERR; set +e; echo "BŁĄD instalacji (linia $line, kod $rc). Zachowaj state, PVC i Secrety. Po naprawie ponów ten sam instalator." >&2; kubectl get pods -A -o wide >&2; kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40 >&2; python3 manifests/cpu-audit.py >&2; exit "$rc"; }
-+trap 'diagnose "$?" "$LINENO"' ERR
- log(){ printf '\n===== %s =====\n' "$*"; }
- die(){ echo "$*" >&2; exit 1; }
- step(){ local n=$1; shift; if [[ -f state/$n.done ]]; then log "Pominięto zakończony krok $n"; else log "$n"; "$@"; touch "state/$n.done"; fi; }
--for c in kubectl python3 openssl curl tar sha256sum; do command -v "$c" >/dev/null || die "Brak $c"; done
-+for c in kubectl python3 openssl curl tar sha256sum flock base64; do command -v "$c" >/dev/null || die "Brak $c"; done
- python3 -c 'import yaml' 2>/dev/null || { apt-get update; apt-get install -y python3-yaml; }
- [[ -r "$KUBECONFIG" ]] || die 'Brak kubeconfig RKE2'
- kubectl get nodes -o wide
-+python3 manifests/cpu-audit.py
- kubectl wait --for=condition=Ready nodes --all --timeout=120s
-+# Validate topology before writing the permanent installation marker.
-+kubectl get nodes -o json | python3 -c 'import json,sys,os; nodes=json.load(sys.stdin)["items"]; targets=os.environ["NODE_SSH_TARGETS"].split(); assert not targets or len(set(targets))==len(targets)==len(nodes),"NODE_SSH_TARGETS must contain one unique target for each node. Choose the correct platform.conf before installing."'
+@@ -77,6 +81,8 @@
+ kubectl get nodes -o json | python3 -c 'import json,sys,os; nodes=json.load(sys.stdin)["items"]; targets=os.environ["NODE_SSH_TARGETS"].split(); assert not targets or len(set(targets))==len(targets)==len(nodes),"NODE_SSH_TARGETS must contain one unique target for each node. Choose the correct platform.conf before installing."'
  kubectl get nodes -o json | python3 -c 'import json,sys,ipaddress; ranges=[ipaddress.ip_network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]; o=json.load(sys.stdin); cidrs=[ipaddress.ip_network(c) for n in o["items"] for c in n["spec"].get("podCIDRs",[])]; assert cidrs and all(c.version==4 and any(c.subnet_of(r) for r in ranges) for c in cidrs),"Wymagany prywatny IPv4 Pod CIDR zgodny z wbudowaną NetworkPolicy."' 
  kubectl auth can-i create clusterroles | grep -qx yes || die 'Wymagany administrator klastra'
++# RKE2 owns Gateway API. Do not downgrade/delete its CRDs or admission policy.
++python3 manifests/gateway-preflight.py
  # Require a normal RKE2 base with bundled metrics/snapshot APIs; never overwrite existing controllers.
-@@ -74,7 +82,7 @@
+ for crd in volumesnapshots.snapshot.storage.k8s.io volumesnapshotcontents.snapshot.storage.k8s.io volumesnapshotclasses.snapshot.storage.k8s.io; do kubectl get crd "$crd" >/dev/null || die "Brak $crd: włącz domyślny snapshot-controller RKE2 przed instalacją."; done
  kubectl get daemonsets -n kube-system -o json | python3 -c 'import json,sys; assert any(any(t in x["metadata"]["name"] for t in ("canal","calico","cilium")) for x in json.load(sys.stdin)["items"]),"Wymagane CNI z NetworkPolicy (Canal/Calico/Cilium)"'
- kubectl get apiservice v1beta1.metrics.k8s.io >/dev/null || die 'Brak Metrics API RKE2'
- kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=120s
--HASH=$({ sha256sum "$CONF" "$CLUSTER_SCHEMA_FILE"; if [[ -n $APPARMOR_PROFILE_FILE ]]; then sha256sum "$APPARMOR_PROFILE_FILE"; fi; } | sha256sum | cut -d' ' -f1)
-+HASH=$({ sha256sum < "$CONF"; sha256sum "$CLUSTER_SCHEMA_FILE"; if [[ -n $APPARMOR_PROFILE_FILE ]]; then sha256sum "$APPARMOR_PROFILE_FILE"; fi; find manifests migrations -type f ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum; sha256sum install.sh; } | sha256sum | cut -d' ' -f1)
- CLUSTER_UID=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
- if [[ -f state/identity ]]; then
-  [[ $(cat state/identity) == "$CLUSTER_UID $HASH" ]] || die 'Zmieniono klaster lub konfigurację. Nie używaj starego katalogu state.'
-@@ -171,12 +179,13 @@
-  kubectl create namespace "$1" --dry-run=client -o yaml | kubectl apply -f -
-  case "$1" in metallb-system|longhorn-system|velero) kubectl label ns "$1" pod-security.kubernetes.io/enforce=privileged --overwrite;; esac
- }
--chart(){ local release=$1 ref=$2 namespace=$3 version=$4; shift 4; helm upgrade --install "$release" "$ref" -n "$namespace" --version "$version" --wait --timeout 15m "$@"; }
-+chart(){ local release=$1 ref=$2 namespace=$3 version=$4; shift 4; PLATFORM_CPU_COMPONENT="$release" helm upgrade --install "$release" "$ref" -n "$namespace" --version "$version" --post-renderer "$ROOT/manifests/cpu-profile.py" --wait --timeout 20m "$@"; }
+@@ -93,6 +99,7 @@
+   [[ -z $(kubectl get ns "$ns" --ignore-not-found -o name) ]] || die "Namespace $ns już istnieje. Instalator wyłącznie dla czystego klastra."
+  done
+  [[ $(kubectl get nodes -o json | python3 -c 'import sys,json; print(sum(not x.get("spec",{}).get("unschedulable",False) for x in json.load(sys.stdin)["items"]))') -ge $LONGHORN_REPLICAS ]] || die 'Za mało węzłów dla liczby replik.'
++ python3 manifests/cpu-audit.py --fresh-preflight
+  echo 'Upewnij się, że IP są wolne, poza DHCP, a hosty mają zapas dysku (zalecane >= 60 GiB), RAM i dostęp do rejestrów.'
+  read -r -p 'Potwierdź instalację w tym klastrze [TAK]: ' answer
+  [[ $answer == TAK ]] || die 'Anulowano.'
+@@ -183,6 +190,8 @@
  apply(){ kubectl apply -f "$1"; }
  step hosts prepare_hosts
  step tools install_tools
++# ZIP extraction on Windows/SCP may discard executable bits.
++chmod 0755 manifests/cpu-profile.py
  python3 manifests/render.py state/rendered
  install_network(){
-+ # Resource versions and conditions are checked before dependent stages.
-  ns metallb-system; ns envoy-gateway-system; ns cert-manager
-  helm repo add metallb https://metallb.github.io/metallb --force-update
-  helm repo add jetstack https://charts.jetstack.io --force-update
-@@ -207,11 +216,12 @@
-  fi
- }
- step network install_network
-+python3 manifests/cpu-audit.py
- install_storage(){
-  ns longhorn-system
-  helm repo add longhorn https://charts.longhorn.io --force-update
-  helm repo update longhorn
-- chart longhorn longhorn/longhorn longhorn-system "$LONGHORN_VERSION" \
-+ chart longhorn longhorn/longhorn longhorn-system "$LONGHORN_VERSION" -f state/rendered/longhorn-values.yaml \
-    --set defaultSettings.replicaAutoBalance=least-effort \
-    --set persistence.defaultClassReplicaCount="$LONGHORN_REPLICAS" \
-    --set defaultSettings.storageMinimalAvailablePercentage="$LONGHORN_MIN_FREE_PERCENT" \
-@@ -221,6 +231,10 @@
+  # Resource versions and conditions are checked before dependent stages.
+@@ -196,7 +205,13 @@
+  kubectl wait --for=condition=Established crd/ipaddresspools.metallb.io crd/l2advertisements.metallb.io --timeout=120s
+  for i in {1..30}; do if kubectl apply --dry-run=server -f state/rendered/metallb.yaml >/dev/null 2>&1; then break; fi; sleep 2; done
+  apply state/rendered/metallb.yaml
+- chart eg oci://docker.io/envoyproxy/gateway-helm envoy-gateway-system "$ENVOY_VERSION"
++ # Install only Envoy-owned CRDs; leave the provider-managed Gateway API untouched.
++ helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm \
++   --version "$ENVOY_VERSION" --set crds.gatewayAPI.enabled=false \
++   --set crds.envoyGateway.enabled=true | kubectl apply --server-side -f -
++ kubectl wait --for=condition=Established crd/envoyproxies.gateway.envoyproxy.io \
++   crd/backendtrafficpolicies.gateway.envoyproxy.io --timeout=120s
++ chart eg oci://docker.io/envoyproxy/gateway-helm envoy-gateway-system "$ENVOY_VERSION" --skip-crds --set crds.enabled=false
+  kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=300s
+  chart cert-manager jetstack/cert-manager cert-manager "$CERT_MANAGER_VERSION" --set crds.enabled=true --set config.enableGatewayAPI=true
+  kubectl rollout status deployment/cert-manager-webhook -n cert-manager --timeout=300s
+@@ -228,6 +243,7 @@
+    --set defaultSettings.storageReservedPercentageForDefaultDisk="$LONGHORN_RESERVED_PERCENT" \
+    --set defaultSettings.storageOverProvisioningPercentage="$LONGHORN_OVERPROVISION_PERCENT"
+  kubectl rollout status daemonset/longhorn-manager -n longhorn-system --timeout=600s
++ kubectl rollout status deployment/longhorn-global-manager -n longhorn-system --timeout=600s
   kubectl rollout status deployment/longhorn-driver-deployer -n longhorn-system --timeout=600s
   for i in {1..60}; do if kubectl get csidriver driver.longhorn.io >/dev/null 2>&1; then break; fi; sleep 5; done
   kubectl get csidriver driver.longhorn.io >/dev/null
-+ for name in csi-attacher csi-provisioner csi-resizer csi-snapshotter; do
-+   kubectl -n longhorn-system rollout status deployment/"$name" --timeout=600s
-+ done
-+ kubectl -n longhorn-system rollout status daemonset/longhorn-csi-plugin --timeout=600s
-  if [[ -z $(kubectl -n longhorn-system get secret longhorn-crypto --ignore-not-found -o name) ]]; then
-   # Pipe secret manifest directly; never print key or put it in configuration.
-   python3 - <<'PY' | kubectl create -f - >/dev/null
-@@ -238,6 +252,7 @@
- assert len(set(good))>=r,"Za mało przestrzeni dla infrastruktury + 8GiB zapasu na węzeł. Rozszerz dyski."'
- }
+@@ -254,6 +270,8 @@
  step storage install_storage
-+python3 manifests/cpu-audit.py
+ python3 manifests/cpu-audit.py
  install_backup(){
++ local velero_cpu=100m
++ [[ $PLATFORM_CPU_PROFILE != single ]] || velero_cpu=50m
   ns seaweedfs; ns velero
   # Persist S3 credentials as a Kubernetes Secret, for safe resume without key rotation.
-@@ -251,31 +266,37 @@
-  kubectl -n seaweedfs get secret platform-s3-bootstrap -o jsonpath='{.data.secretKey}' | base64 -d > "$tmp/key"
-  python3 - "$tmp" <<'PY'
- import sys,pathlib,os,yaml
--p=pathlib.Path(sys.argv[1]); key=(p/'key').read_text(); (p/'credentials').write_text('[default]\naws_access_key_id=velero\naws_secret_access_key='+key+'\n');(p/'values.yaml').write_text(yaml.safe_dump({'allInOne':{'enabled':True,'replicas':1,'data':{'type':'persistentVolumeClaim','size':os.environ['SEAWEEDFS_SIZE'],'storageClass':'platform-storageclass'},'s3':{'enabled':True,'enableAuth':True,'createBuckets':[{'name':os.environ['S3_BUCKET'],'anonymousRead':False}]},'service':{'type':'ClusterIP'},'updateStrategy':{'type':'Recreate'},'resources':{'requests':{'memory':os.environ['SEAWEEDFS_MEMORY_REQUEST']},'limits':{'memory':os.environ['SEAWEEDFS_MEMORY_LIMIT']}}},'master':{'enabled':False},'volume':{'enabled':False},'filer':{'enabled':False},'s3':{'enabled':False,'credentials':{'admin':{'accessKey':'velero','secretKey':key}}}}))
-+p=pathlib.Path(sys.argv[1]); key=(p/'key').read_text(); (p/'credentials').write_text('[default]\naws_access_key_id=velero\naws_secret_access_key='+key+'\n');(p/'values.yaml').write_text(yaml.safe_dump({'allInOne':{'enabled':True,'replicas':1,'data':{'type':'persistentVolumeClaim','size':os.environ['SEAWEEDFS_SIZE'],'storageClass':'platform-storageclass'},'s3':{'enabled':True,'enableAuth':True,'createBuckets':[{'name':os.environ['S3_BUCKET'],'anonymousRead':False}]},'service':{'type':'ClusterIP'},'updateStrategy':{'type':'Recreate'},'resources':{'requests':{'cpu':os.environ['SEAWEEDFS_CPU_REQUEST'],'memory':os.environ['SEAWEEDFS_MEMORY_REQUEST']},'limits':{'memory':os.environ['SEAWEEDFS_MEMORY_LIMIT']}}},'master':{'enabled':False},'volume':{'enabled':False},'filer':{'enabled':False},'s3':{'enabled':False,'credentials':{'admin':{'accessKey':'velero','secretKey':key}}}}))
- PY
-  helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm --force-update
-  helm repo update seaweedfs
-  if ! chart seaweedfs seaweedfs/seaweedfs seaweedfs "$SEAWEEDFS_VERSION" -f "$tmp/values.yaml" --wait-for-jobs; then rm -rf "$tmp"; return 1; fi
-  velero install --crds-only --dry-run -o yaml | kubectl apply -f -
+  if [[ -z $(kubectl -n seaweedfs get secret platform-s3-bootstrap --ignore-not-found -o name) ]]; then
+@@ -275,7 +293,7 @@
   kubectl wait --for=condition=Established crd/backupstoragelocations.velero.io --timeout=120s
-- if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --use-volume-snapshots=false --dry-run -o yaml | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
-+ apply manifests/velero-node-agent-config.yaml
-+ kubectl -n velero create configmap platform-repo-maintenance --from-literal=config.json='{"global":{"podResources":{"cpuRequest":"100m","memoryRequest":"128Mi"}}}' --dry-run=client -o yaml | kubectl apply -f -
-+ if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --node-agent-configmap=node-agent-config --repo-maintenance-job-configmap=platform-repo-maintenance --use-volume-snapshots=false --velero-pod-cpu-request=100m --node-agent-pod-cpu-request=100m --dry-run -o yaml | PLATFORM_CPU_COMPONENT=velero python3 manifests/cpu-profile.py | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
+  apply manifests/velero-node-agent-config.yaml
+  kubectl -n velero create configmap platform-repo-maintenance --from-literal=config.json='{"global":{"podResources":{"cpuRequest":"100m","memoryRequest":"128Mi"}}}' --dry-run=client -o yaml | kubectl apply -f -
+- if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --node-agent-configmap=node-agent-config --repo-maintenance-job-configmap=platform-repo-maintenance --use-volume-snapshots=false --velero-pod-cpu-request=100m --node-agent-pod-cpu-request=100m --dry-run -o yaml | PLATFORM_CPU_COMPONENT=velero python3 manifests/cpu-profile.py | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
++ if ! velero install --namespace velero --image "velero/velero:$VELERO_VERSION" --provider aws --plugins "velero/velero-plugin-for-aws:$VELERO_AWS_VERSION" --bucket "$S3_BUCKET" --secret-file "$tmp/credentials" --backup-location-config "region=$S3_REGION,s3ForcePathStyle=true,s3Url=http://seaweedfs-all-in-one.seaweedfs.svc.$CLUSTER_DOMAIN:8333,checksumAlgorithm=" --features=EnableCSI --use-node-agent --node-agent-disable-host-path --node-agent-configmap=node-agent-config --repo-maintenance-job-configmap=platform-repo-maintenance --use-volume-snapshots=false --velero-pod-cpu-request="$velero_cpu" --node-agent-pod-cpu-request="$velero_cpu" --dry-run -o yaml | PLATFORM_CPU_COMPONENT=velero python3 manifests/cpu-profile.py | kubectl apply -f -; then rm -rf "$tmp"; return 1; fi
   rm -rf "$tmp"; SECRET_TMP=''
-- apply manifests/velero-node-agent-config.yaml
   kubectl -n velero patch deployment velero --type=merge -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
-- kubectl -n velero patch daemonset node-agent --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"node-agent","args":["node-agent","server","--features=EnableCSI","--node-agent-configmap=node-agent-config"]}]}}}}'
   kubectl rollout status deployment/velero -n velero --timeout=300s
-  kubectl rollout status daemonset/node-agent -n velero --timeout=300s
-  kubectl wait --for=jsonpath='{.status.phase}'=Available backupstoragelocation/default -n velero --timeout=300s
+@@ -397,13 +415,15 @@
+ done < <(find "$BACKUP_DIR" -regextype posix-extended -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]{8}T[0-9]{6}Z' -mtime "+$RETENTION_DAYS" -print0)
+ BACKUP_SCRIPT
+  chmod 700 /usr/local/sbin/platform-postgres-backup
+- cat > /etc/systemd/system/platform-postgres-backup.service <<'UNIT'
++ cat > /etc/systemd/system/platform-postgres-backup.service <<UNIT
+ [Unit]
+ Description=Platform PostgreSQL logical backup
+ After=network-online.target
+ [Service]
+ Type=oneshot
+ User=root
++TimeoutStartSec=${DB_BACKUP_TIMEOUT_SEC}s
++TimeoutStopSec=30s
+ ExecStart=/usr/local/sbin/platform-postgres-backup
+ UNIT
+  cat > /etc/systemd/system/platform-postgres-backup.timer <<UNIT
+@@ -416,14 +436,18 @@
+ WantedBy=timers.target
+ UNIT
+  systemctl daemon-reload
+- systemctl start platform-postgres-backup.service
+- systemctl enable --now platform-postgres-backup.timer
++ systemctl enable platform-postgres-backup.timer
++ systemctl start platform-postgres-backup.timer
++ systemctl is-active --quiet platform-postgres-backup.timer
++ echo 'Harmonogram backupu aktywny; instalator nie czeka na wykonanie kopii.' 
  }
- step backups install_backup
-+python3 manifests/cpu-audit.py
- install_vpa(){
-  command -v git >/dev/null || { apt-get update; apt-get install -y git; }
-  [[ -d state/autoscaler ]] || git clone --depth 1 --branch "vertical-pod-autoscaler-$VPA_VERSION" https://github.com/kubernetes/autoscaler.git state/autoscaler
-- (cd state/autoscaler/vertical-pod-autoscaler; bash hack/vpa-up.sh)
-+ # Patch the upstream Deployment templates BEFORE starting their pods.
-+ local -a vpa_files=(state/autoscaler/vertical-pod-autoscaler/deploy/*deployment.yaml)
-+ [[ ${#vpa_files[@]} -ge 3 && -f ${vpa_files[0]} ]] || die 'Brak oczekiwanych manifestów VPA.'
-+ PLATFORM_CPU_COMPONENT=vpa python3 manifests/cpu-profile.py "${vpa_files[@]}"
-+ (cd state/autoscaler/vertical-pod-autoscaler; TAG="$VPA_VERSION" bash hack/vpa-up.sh)
-  for d in vpa-admission-controller vpa-recommender vpa-updater; do kubectl rollout status deployment/$d -n kube-system --timeout=300s; done
-  kubectl get crd verticalpodautoscalers.autoscaling.k8s.io
- }
- step vpa install_vpa
-+python3 manifests/cpu-audit.py
- install_postgres(){
-  ns admin-api
-  if [[ -z $(kubectl -n admin-api get secret admin-postgres-secret --ignore-not-found -o name) ]]; then
-@@ -285,7 +306,9 @@
- PY
-  fi
-  apply state/rendered/postgres.yaml
-- kubectl rollout status statefulset/admin-postgres -n admin-api --timeout=900s
-+ kubectl rollout status statefulset/admin-postgres -n admin-api --timeout=1200s
-+ kubectl exec -n admin-api admin-postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U admin_clients_user -d admin_clients -c 'SELECT 1' >/dev/null
-+ kubectl exec -n admin-api admin-postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U admin_cluster_user -d admin_cluster -c 'SELECT 1' >/dev/null
- }
- step postgres install_postgres
- # Ledger + each original migration committed atomically. No replay if checksum matches.
-@@ -295,7 +318,7 @@
-  "${pg[@]}" -c 'CREATE TABLE IF NOT EXISTS public.platform_schema_migrations(name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())'
-  local f n sha existing
-  for f in "$@"; do
--  n=$(basename "$f"); sha=$(sha256sum "$f"|cut -d' ' -f1)
-+  n=$(basename "$f"); [[ $n =~ ^[a-zA-Z0-9_.-]+[.]sql$ ]] || die "Niepoprawna nazwa migracji: $n"; sha=$(sha256sum "$f"|cut -d' ' -f1)
-   existing=$("${pg[@]}" -At -c "SELECT sha256 FROM public.platform_schema_migrations WHERE name='$n'")
-   if [[ -n $existing ]]; then [[ $existing == "$sha" ]] || die "Zmieniona migracja: $n"; continue; fi
-   { sed -E '/^[[:space:]]*(BEGIN|COMMIT);[[:space:]]*\r?$/Id' "$f"; printf "\nINSERT INTO public.platform_schema_migrations(name,sha256) VALUES ('%s','%s');\n" "$n" "$sha"; } | "${pg[@]}" --single-transaction -f -
-@@ -320,7 +343,7 @@
-  fi
-  apply state/rendered/api.yaml
-  apply state/rendered/admin-route.yaml
-- kubectl rollout status deployment/admin-api-deployment -n admin-api --timeout=300s
-+ kubectl rollout status deployment/admin-api-deployment -n admin-api --timeout=600s
- }
- step api install_api
- create_admin(){
-@@ -330,6 +353,8 @@
-   echo 'Utwórz pierwszego administratora. Hasło wpisujesz bezpośrednio w terminalu, nie zapisujemy go.'
-   kubectl exec -it -n admin-api deployment/admin-api-deployment -- ./admin-api create-admin
-  fi
-+ count=$(kubectl exec -n admin-api admin-postgres-0 -- psql -X -At -v ON_ERROR_STOP=1 -U admin_clients_user -d admin_clients -c "SELECT count(*) FROM app_users WHERE role='admin' AND is_active")
-+ [[ $count -gt 0 ]] || die 'Nie utworzono aktywnego administratora.'
- }
- step administrator create_admin
- install_db_timer(){
-@@ -400,11 +425,11 @@
+ step db-timer install_db_timer
+ verify(){
+- mkdir -p desktop/site
++ install -d -m 0755 desktop/site
++ chmod 0755 desktop/site
   kubectl -n cert-manager get secret local-root-ca -o jsonpath='{.data.tls\.crt}' | base64 -d > desktop/site/ca.crt
   openssl x509 -in desktop/site/ca.crt -outform DER -out desktop/site/ca.cer
++ chmod 0644 desktop/site/ca.crt desktop/site/ca.cer
   openssl x509 -in desktop/site/ca.crt -noout -subject -fingerprint -sha256
-- python3 - <<'PY'
--import hashlib,json,os,pathlib
--p=pathlib.Path('desktop/site/platform.json');p.write_text(json.dumps({'apiUrl':'https://'+os.environ['API_HOST']+'/','apiHost':os.environ['API_HOST'],'adminIp':os.environ['ADMIN_IP'],'publicIp':os.environ['PUBLIC_IP'],'caSha256':hashlib.sha256(p.with_name('ca.cer').read_bytes()).hexdigest()},indent=2)+'\n')
--PY
-- curl --retry 8 --retry-connrefused --retry-all-errors --retry-delay 3 --connect-timeout 5 --max-time 20 --fail --show-error --silent --cacert desktop/site/ca.crt --resolve "$API_HOST:443:$ADMIN_IP" "https://$API_HOST/api/v1/health"
-+ # Verify the exported CA carries the endpoint and can verify the IP certificate.
-+ openssl x509 -in desktop/site/ca.crt -noout -checkip "$ADMIN_IP" | grep -q 'does match' || die 'CA nie zawiera IP administracyjnego w SAN.'
-+ curl --retry 8 --retry-connrefused --retry-all-errors --retry-delay 3 --connect-timeout 5 --max-time 20 --noproxy '*' --fail --show-error --silent --cacert desktop/site/ca.crt "https://$ADMIN_IP/api/v1/health" | python3 -c 'import json,sys; o=json.load(sys.stdin); assert o.get("status")=="ok",o; print(o)'
-+ # Legacy DNS clients also retain the original server DNS SAN.
-+ curl --retry 4 --retry-connrefused --connect-timeout 5 --max-time 20 --noproxy '*' --fail --show-error --silent --cacert desktop/site/ca.crt --resolve "$API_HOST:443:$ADMIN_IP" "https://$API_HOST/api/v1/health"
-  echo
-  local sa=system:serviceaccount:admin-api:admin-api-sa
-  [[ $(kubectl auth can-i list clusterrolebindings --as="$sa") == yes ]]
-@@ -424,9 +449,12 @@
-  kubectl logs -n admin-api deployment/admin-api-deployment --tail=40
-  [[ $count -gt 0 && $roles -gt 0 ]] || die 'Synchronizacja zasobów lub RBAC nie zakończyła się poprawnie; zobacz logi API.'
-  echo "Inventory: $count; dynamic RBAC rules: $roles"
-+ local cpu_ok=false
-+ for i in {1..12}; do if python3 manifests/cpu-audit.py --strict; then cpu_ok=true; break; fi; sleep 5; done
-+ [[ $cpu_ok == true ]] || die 'Brak wymaganego zapasu CPU lub istnieją Pody bez przydziału. Instalacja nie jest oznaczona jako zakończona.'
-  kubectl -n kube-system patch configmap platform-installation --type=merge -p '{"data":{"state":"installed"}}'
- }
- step finished verify
- log 'Instalacja platformy zakończona'
- echo "API: https://$API_HOST/ ($ADMIN_IP); publiczny Gateway: $PUBLIC_IP"
--echo 'Przenieś desktop/site (wyłącznie publiczny CA + konfiguracja) do instalatora Windows. Nie kopiuj katalogu state ani Secretów.'
-+echo 'Przenieś tylko desktop/site/ca.cer LUB ca.crt do Windows. Nowy desktop odczyta IP z certyfikatu. Nie kopiuj state, Secretów ani klucza prywatnego.'
---- original/desktop/src/main.cpp
-+++ modified/desktop/src/main.cpp
-@@ -1,72 +1,16 @@
- #include "mainwindow.h"
- #include "login.h"
--
-+#include "platformconnection.h"
- #include <QApplication>
- #include <QTimer>
--#include <QFile>
--#include <QDir>
--#include <QSettings>
--#include <QJsonDocument>
--#include <QJsonObject>
--#include <QMessageBox>
--#include <QSslCertificate>
--#include <QSslConfiguration>
--#include <QSslSocket>
--#include <QCryptographicHash>
--#include <QUrl>
--#include <QDateTime>
- #include <functional>
--
--// Optional profile generated by install.sh. An existing installation without a
--// profile continues to use its original QSettings/system trust configuration.
--static bool loadSiteProfile()
--{
--    const QString site = QCoreApplication::applicationDirPath() + QStringLiteral("/site/");
--    QFile profile(site + QStringLiteral("platform.json"));
--    if (!profile.exists()) return true;
--    auto fail = [](const QString &reason) {
--        QMessageBox::critical(nullptr, QObject::tr("Platform configuration"), reason);
--        return false;
--    };
--    if (!profile.open(QIODevice::ReadOnly)) return fail(QObject::tr("Cannot open platform.json."));
--    QJsonParseError err;
--    const QJsonDocument doc = QJsonDocument::fromJson(profile.readAll(), &err);
--    if (err.error != QJsonParseError::NoError || !doc.isObject()) return fail(QObject::tr("Invalid platform.json."));
--    const QJsonObject config = doc.object();
--    const QUrl url(config.value(QStringLiteral("apiUrl")).toString(), QUrl::StrictMode);
--    if (!url.isValid() || url.scheme() != QStringLiteral("https") || url.host().isEmpty()
--        || url.host() != config.value(QStringLiteral("apiHost")).toString()
--        || url.port(443) != 443 || url.path() != QStringLiteral("/")
--        || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment())
--        return fail(QObject::tr("Invalid HTTPS API origin."));
--    QFile certFile(site + QStringLiteral("ca.crt"));
--    if (!certFile.open(QIODevice::ReadOnly)) return fail(QObject::tr("Missing public platform CA."));
--    const auto certificates = QSslCertificate::fromData(certFile.readAll(), QSsl::Pem);
--    if (certificates.size() != 1 || !certificates.first().isSelfSigned())
--        return fail(QObject::tr("Expected one self-signed platform root CA."));
--    const auto ca = certificates.first();
--    const QByteArray hash = QCryptographicHash::hash(ca.toDer(), QCryptographicHash::Sha256).toHex();
--    if (hash != config.value(QStringLiteral("caSha256")).toString().toLatin1().toLower()
--        || ca.expiryDate() <= QDateTime::currentDateTimeUtc())
--        return fail(QObject::tr("Platform CA fingerprint or expiration does not match the site profile."));
--    if (!QSslSocket::supportsSsl()) return fail(QObject::tr("No supported TLS backend. Check deployed Qt TLS plugins."));
--    // Restrict this application's TLS trust to the configured site CA. The OS
--    // trust store is not modified; hostname and certificate validation stay on.
--    QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();
--    ssl.setCaCertificates(certificates);
--    ssl.setPeerVerifyMode(QSslSocket::VerifyPeer);
--    QSslConfiguration::setDefaultConfiguration(ssl);
--    QSettings settings("PracaInz", "KubernetesManager");
--    settings.setValue(QStringLiteral("api/baseUrl"), url.toString());
--    settings.sync();
--    if (settings.status() != QSettings::NoError) return fail(QObject::tr("Cannot write API settings."));
--    return true;
--}
+  # Verify the exported CA carries the endpoint and can verify the IP certificate.
+  openssl x509 -in desktop/site/ca.crt -noout -checkip "$ADMIN_IP" | grep -q 'does match' || die 'CA nie zawiera IP administracyjnego w SAN.'
+--- a/platform.conf
++++ b/platform.conf
+@@ -21,7 +21,7 @@
+ CLUSTER_NAME=default
+ CLUSTER_DOMAIN=cluster.local
+ CLUSTER_SYNC_INTERVAL=5m
+-API_CPU_REQUEST=150m
++API_CPU_REQUEST=100m
+ API_CPU_LIMIT=1
+ API_MEMORY_REQUEST=256Mi
+ API_MEMORY_LIMIT=1Gi
+@@ -41,7 +41,7 @@
+ LONGHORN_RESERVED_PERCENT=30
+ LONGHORN_OVERPROVISION_PERCENT=100
+ METALLB_VERSION=0.15.3
+-ENVOY_VERSION=1.6.2
++ENVOY_VERSION=1.10.0
+ CERT_MANAGER_VERSION=v1.19.2
+ LONGHORN_VERSION=1.13.0
+ SEAWEEDFS_VERSION=4.54.0
+@@ -72,9 +72,12 @@
+ # Administrator tworzony interaktywnie (login i hasło min. 12 znaków).
  
- int main(int argc, char *argv[])
- {
-     QApplication app(argc, argv);
--    if (!loadSiteProfile()) return 1;
-+    QCoreApplication::setOrganizationName(QStringLiteral("PracaInz"));
-+    QCoreApplication::setApplicationName(QStringLiteral("KubernetesManager"));
-+    if (!initializePlatformConnection()) return 1;
-     // Keep the process alive between closing the main window and showing login.
-     app.setQuitOnLastWindowClosed(false);
+ # Profil pojedynczego węzła 4 vCPU. Nie ogranicza sumy chwilowego użycia CPU.
+-SEAWEEDFS_CPU_REQUEST=100m
+-ENVOY_PROXY_CPU_REQUEST=100m
++SEAWEEDFS_CPU_REQUEST=75m
++ENVOY_PROXY_CPU_REQUEST=50m
+ LONGHORN_CSI_REPLICAS=1
+-LONGHORN_INSTANCE_CPU_PERCENT=12
++LONGHORN_GLOBAL_MANAGER_REPLICAS=1
++PLATFORM_CPU_PROFILE=single
++LONGHORN_INSTANCE_CPU_PERCENT=8
+ CPU_RESERVE_M=500
++DB_BACKUP_TIMEOUT_SEC=900
+ # Limit 4 CPU na węzeł to założenie testowe; rzeczywiste allocatable kontrolowane na żywo.
+--- a/platform-3nodes.conf
++++ b/platform-3nodes.conf
+@@ -41,7 +41,7 @@
+ LONGHORN_RESERVED_PERCENT=30
+ LONGHORN_OVERPROVISION_PERCENT=100
+ METALLB_VERSION=0.15.3
+-ENVOY_VERSION=1.6.2
++ENVOY_VERSION=1.10.0
+ CERT_MANAGER_VERSION=v1.19.2
+ LONGHORN_VERSION=1.13.0
+ SEAWEEDFS_VERSION=4.54.0
+@@ -75,6 +75,9 @@
+ SEAWEEDFS_CPU_REQUEST=100m
+ ENVOY_PROXY_CPU_REQUEST=100m
+ LONGHORN_CSI_REPLICAS=1
++LONGHORN_GLOBAL_MANAGER_REPLICAS=3
++PLATFORM_CPU_PROFILE=multi
+ LONGHORN_INSTANCE_CPU_PERCENT=12
+ CPU_RESERVE_M=500
++DB_BACKUP_TIMEOUT_SEC=900
+ # Limit 4 CPU na węzeł to założenie testowe; rzeczywiste allocatable kontrolowane na żywo.
+--- a/manifests/cpu-profile.py
++++ b/manifests/cpu-profile.py
+@@ -6,6 +6,7 @@
  
---- original/manifests/render.py
-+++ modified/manifests/render.py
-@@ -1,5 +1,5 @@
- import os,sys,pathlib,yaml,json
--p=pathlib.Path(__file__).parent; out=pathlib.Path(sys.argv[1]); out.mkdir(exist_ok=True)
-+p=pathlib.Path(__file__).parent; out=pathlib.Path(sys.argv[1]); out.mkdir(parents=True,exist_ok=True)
- e=os.environ
- def dump(name,objs):
-  (out/name).write_text(yaml.safe_dump_all(objs,sort_keys=False))
-@@ -7,21 +7,22 @@
- def obj(api,kind,name,ns=None,**kw):
-  return dict(apiVersion=api,kind=kind,metadata=dict(name=name,**({'namespace':ns} if ns else {})),**kw)
- g='envoy-gateway-system'; a='admin-api'; ga='gateway.networking.k8s.io/v1'; rg='rbac.authorization.k8s.io/v1'
--def proxy(n,ip):return obj('gateway.envoyproxy.io/v1alpha1','EnvoyProxy',n,g,spec={'provider':{'type':'Kubernetes','kubernetes':{'envoyService':{'type':'LoadBalancer','externalTrafficPolicy':'Local','annotations':{'metallb.io/loadBalancerIPs':ip}}}}})
-+def proxy(n,ip):return obj('gateway.envoyproxy.io/v1alpha1','EnvoyProxy',n,g,spec={'provider':{'type':'Kubernetes','kubernetes':{'envoyDeployment':{'replicas':1,'container':{'resources':{'requests':{'cpu':e['ENVOY_PROXY_CPU_REQUEST']}}},'patch':{'type':'StrategicMerge','value':{'spec':{'template':{'spec':{'containers':[{'name':'shutdown-manager','resources':{'requests':{'cpu':'20m'}}}]}}}}}},'envoyService':{'type':'LoadBalancer','externalTrafficPolicy':'Local','annotations':{'metallb.io/loadBalancerIPs':ip}}}}})
- def gateway(n,prox,listeners):return obj(ga,'Gateway',n,g,spec={'gatewayClassName':'platform-envoy','infrastructure':{'parametersRef':{'group':'gateway.envoyproxy.io','kind':'EnvoyProxy','name':prox}},'listeners':listeners})
--listener={'name':'https','port':443,'protocol':'HTTPS','hostname':e['API_HOST'],'tls':{'mode':'Terminate','certificateRefs':[{'kind':'Secret','name':'admin-api-tls'}]},'allowedRoutes':{'namespaces':{'from':'Selector','selector':{'matchLabels':{'kubernetes.io/metadata.name':a}}},'kinds':[{'kind':'HTTPRoute'}]}}
-+listener={'name':'https','port':443,'protocol':'HTTPS','tls':{'mode':'Terminate','certificateRefs':[{'kind':'Secret','name':'admin-api-tls'}]},'allowedRoutes':{'namespaces':{'from':'Selector','selector':{'matchLabels':{'kubernetes.io/metadata.name':a}}},'kinds':[{'kind':'HTTPRoute'}]}}
- dump('metallb.yaml',[obj('metallb.io/v1beta1','IPAddressPool','public-pool','metallb-system',spec={'addresses':[e['METALLB_POOL']],'autoAssign':False}),obj('metallb.io/v1beta1','L2Advertisement','public-l2','metallb-system',spec={'ipAddressPools':['public-pool']})])
- dump('gateways.yaml',[obj(ga,'GatewayClass','platform-envoy',spec={'controllerName':'gateway.envoyproxy.io/gatewayclass-controller'}),proxy('public-envoyproxy',e['PUBLIC_IP']),proxy('admin-envoyproxy',e['ADMIN_IP']),gateway('platform-gateway','public-envoyproxy',[{'name':'http','port':80,'protocol':'HTTP','allowedRoutes':{'namespaces':{'from':'All'}}}]),gateway('admin-gateway','admin-envoyproxy',[listener]),obj(ga,'HTTPRoute','platform-https-redirect',g,spec={'parentRefs':[{'name':'platform-gateway','sectionName':'http'}],'rules':[{'matches':[{'path':{'type':'PathPrefix','value':'/'}}],'filters':[{'type':'RequestRedirect','requestRedirect':{'scheme':'https','port':443,'statusCode':301}}]}]})])
--root=load('admin-api-local-ca.yaml');root[1]['spec']['duration']=e['LOCAL_CA_DURATION'];root[1]['spec']['renewBefore']=e['LOCAL_CA_RENEW_BEFORE'];root[1]['spec']['privateKey']['rotationPolicy']='Never';dump('local-ca.yaml',root)
--c=load('admin-api-certificate.yaml')[0];c['spec']['commonName']=e['API_HOST'];c['spec']['dnsNames']=[e['API_HOST']];c['spec']['duration']=e['ADMIN_CERT_DURATION'];c['spec']['renewBefore']=e['ADMIN_CERT_RENEW_BEFORE'];dump('admin-cert.yaml',[c])
--r=load('admin-api-route.yaml')[0];r['spec']['parentRefs']=[{'name':'admin-gateway','namespace':g,'sectionName':'https'}];r['spec']['hostnames']=[e['API_HOST']];r['spec']['rules'][0]['timeouts']={'request':'900s','backendRequest':'900s'};dump('admin-route.yaml',[r])
-+root=load('admin-api-local-ca.yaml');root[1]['spec']['ipAddresses']=[e['ADMIN_IP']];root[1]['spec']['dnsNames']=[e['API_HOST']];root[1]['spec']['duration']=e['LOCAL_CA_DURATION'];root[1]['spec']['renewBefore']=e['LOCAL_CA_RENEW_BEFORE'];root[1]['spec']['privateKey']['rotationPolicy']='Never';dump('local-ca.yaml',root)
-+c=load('admin-api-certificate.yaml')[0];c['spec']['commonName']=e['API_HOST'];c['spec']['dnsNames']=[e['API_HOST']];c['spec']['ipAddresses']=[e['ADMIN_IP']];c['spec']['duration']=e['ADMIN_CERT_DURATION'];c['spec']['renewBefore']=e['ADMIN_CERT_RENEW_BEFORE'];dump('admin-cert.yaml',[c])
-+r=load('admin-api-route.yaml')[0];r['spec']['parentRefs']=[{'name':'admin-gateway','namespace':g,'sectionName':'https'}];r['spec'].pop('hostnames',None);r['spec']['rules'][0]['timeouts']={'request':'900s','backendRequest':'900s'};dump('admin-route.yaml',[r])
- for f in ('cert-issuer-prod.yaml','cert-issuer-staging.yaml'):
-  o=load(f)[0];o['spec']['acme']['email']=e['ACME_EMAIL'];dump(f,[o])
- s=load('StorageClass.yaml')[0];s['parameters']['numberOfReplicas']=e['LONGHORN_REPLICAS'];dump('storage.yaml',[s])
--pgo=load('admin-postgres.yaml'); ss=pgo[-1]; c=ss['spec']['template']['spec']['containers'][0];c['image']=e['POSTGRES_IMAGE'];c['resources']={'requests':{'cpu':e['POSTGRES_CPU_REQUEST'],'memory':e['POSTGRES_MEMORY_REQUEST']},'limits':{'cpu':e['POSTGRES_CPU_LIMIT'],'memory':e['POSTGRES_MEMORY_LIMIT']}}; c['startupProbe']={'exec':{'command':['pg_isready','-U','postgres','-d','postgres']},'periodSeconds':10,'timeoutSeconds':5,'failureThreshold':90};ss['spec']['volumeClaimTemplates'][0]['spec']['resources']['requests']['storage']=e['POSTGRES_SIZE'];ss['spec']['template']['spec']['automountServiceAccountToken']=False
-+pgo=load('admin-postgres.yaml'); ss=pgo[-1]; c=ss['spec']['template']['spec']['containers'][0];c['image']=e['POSTGRES_IMAGE'];c['resources']={'requests':{'cpu':e['POSTGRES_CPU_REQUEST'],'memory':e['POSTGRES_MEMORY_REQUEST']},'limits':{'cpu':e['POSTGRES_CPU_LIMIT'],'memory':e['POSTGRES_MEMORY_LIMIT']}}; c['startupProbe']={'exec':{'command':['pg_isready','-h','127.0.0.1','-U','postgres','-d','postgres']},'periodSeconds':10,'timeoutSeconds':5,'failureThreshold':90};ss['spec']['volumeClaimTemplates'][0]['spec']['resources']['requests']['storage']=e['POSTGRES_SIZE'];ss['spec']['template']['spec']['automountServiceAccountToken']=False
-+for probe in ('readinessProbe','livenessProbe'):c[probe]['exec']['command']=['pg_isready','-h','127.0.0.1','-U','postgres','-d','postgres'];c[probe]['timeoutSeconds']=5
- if e['APPARMOR_PROFILE_FILE']:ss['spec']['template']['spec']['securityContext']={'appArmorProfile':{'type':'Localhost','localhostProfile':'platform-containerd-fixed'}}
- dump('postgres.yaml',pgo)
--d=load('admin-api-deployment.yaml')[0]; spec=d['spec']['template']['spec']; c=spec['containers'][0];c['image']=e['API_IMAGE'];c['imagePullPolicy']='IfNotPresent';spec['securityContext']={'seccompProfile':{'type':'RuntimeDefault'}}; spec.pop('imagePullSecrets',None)
-+d=load('admin-api-deployment.yaml')[0]; spec=d['spec']['template']['spec']; c=spec['containers'][0];c['image']=e['API_IMAGE'];c['imagePullPolicy']='IfNotPresent';c['startupProbe']={'httpGet':{'path':'/api/v1/live','port':8080},'periodSeconds':5,'timeoutSeconds':3,'failureThreshold':60};spec['securityContext']={'seccompProfile':{'type':'RuntimeDefault'}}; spec.pop('imagePullSecrets',None)
- if e['REGISTRY_CONFIG']:spec['imagePullSecrets']=[{'name':'dockerhub-secret'}]
- vals={'CLIENT_PROVISIONING_ENABLED':'true','HELM_DEPLOYMENT_ENABLED':e['HELM_ENABLED'],'HELM_PREVIEW_ENABLED':e['HELM_ENABLED'],'HELM_ALLOWED_HOSTS':e['HELM_ALLOWED_HOSTS'],'CLIENT_MANAGEMENT_ENABLED':'true','CLIENT_DELETION_ENABLED':e['CLIENT_DELETION_ENABLED'],'MANUAL_RESOURCE_DEPLOYMENT_ENABLED':'true','MANUAL_CLUSTER_RESOURCES_ENABLED':e['MANUAL_CLUSTER_RESOURCES_ENABLED'],'KUBERNETES_CLUSTER_NAME':e['CLUSTER_NAME'],'CLUSTER_SYNC_INTERVAL':e['CLUSTER_SYNC_INTERVAL']}
- if e['API_RUNTIME_CONFIG']=='true': vals.update({'PLATFORM_ADMIN_HOST':e['API_HOST'],'PLATFORM_BACKUP_CRON':e['CLIENT_BACKUP_CRON'],'PLATFORM_BACKUP_TTL':e['CLIENT_BACKUP_TTL']})
-@@ -38,3 +39,8 @@
-  if n!='platform-client-management-resources':roles.append(obj(rg,'ClusterRoleBinding',n,roleRef={'apiGroup':'rbac.authorization.k8s.io','kind':'ClusterRole','name':n},subjects=[sa]))
- n='platform-client-management-schedules';roles += [obj(rg,'Role',n,'velero',rules=[]),obj(rg,'RoleBinding',n,'velero',roleRef={'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':n},subjects=[sa])]
- dump('base-rbac.yaml',roles)
+ DEFAULTS = {'metallb': 50, 'eg': 100, 'cert-manager': 50, 'longhorn': 50,
+             'seaweedfs': 100, 'velero': 100, 'vpa': 50}
++SINGLE_DEFAULTS = {**DEFAULTS, 'metallb':25, 'eg':50, 'cert-manager':25, 'velero':50, 'vpa':25}
+ NAMED = {'longhorn': {'longhorn-manager':100,'longhorn-global-manager':50,'longhorn-ui':30,'longhorn-driver-deployer':50},
+          'velero': {'velero':100,'node-agent':100}}
+ 
+@@ -26,7 +27,11 @@
+     elif kind in ('Deployment','StatefulSet','DaemonSet','ReplicaSet','Job'): ps=spec['template']['spec']
+     else: return doc
+     for c in ps.get('containers',[])+ps.get('initContainers',[]):
+-        n=NAMED.get(component,{}).get(c['name'],DEFAULTS[component])
++        profile=os.environ.get('PLATFORM_CPU_PROFILE','multi')
++        if profile not in ('single','multi'): raise ValueError('Unknown CPU profile '+profile)
++        defaults=SINGLE_DEFAULTS if profile=='single' else DEFAULTS
++        n=NAMED.get(component,{}).get(c['name'],defaults[component])
++        if profile=='single' and component=='velero': n=defaults[component]
+         if component=='seaweedfs': n=int(millicpu(os.environ.get('SEAWEEDFS_CPU_REQUEST','100m')))
+         r=c.setdefault('resources',{})
+         lim=r.get('limits',{}).get('cpu')
+--- a/manifests/cpu-audit.py
++++ b/manifests/cpu-audit.py
+@@ -23,6 +23,16 @@
+     if podlevel is not None: result=milli(podlevel)
+     return int((result+milli(s.get('overhead',{}).get('cpu','0'))).to_integral_value(rounding=ROUND_CEILING))
+ def get(*args):return json.loads(subprocess.check_output(['kubectl','get',*args,'-o','json'],text=True))
++def single_platform_estimate(alloc):
++    # Measured 2400m platform delta on RKE2; revised fixed requests total 820m
++    # excluding API, PostgreSQL, SeaweedFS, 2 Envoy proxies and instance manager.
++    e=os.environ
++    return (820 + sum(int(milli(e[k])) for k in ('API_CPU_REQUEST','POSTGRES_CPU_REQUEST','SEAWEEDFS_CPU_REQUEST'))
++            + 2*int(milli(e['ENVOY_PROXY_CPU_REQUEST']))
++            + 50*int(e['LONGHORN_GLOBAL_MANAGER_REPLICAS'])
++            + 130*(int(e['LONGHORN_CSI_REPLICAS'])-1)
++            + (alloc*int(e['LONGHORN_INSTANCE_CPU_PERCENT'])+99)//100)
 +
-+# Explicit CSI resources: generated by Longhorn, not part of Helm's rendered workloads.
-+csi_names=('csi-attacher','csi-provisioner','csi-resizer','csi-snapshotter','longhorn-csi-plugin','node-driver-registrar','longhorn-liveness-probe')
-+csi_resources={n:{'requests':{'cpu':('50m' if n=='longhorn-csi-plugin' else '25m'),'memory':('128Mi' if n=='longhorn-csi-plugin' else '64Mi')}} for n in csi_names}
-+(out/'longhorn-values.yaml').write_text(yaml.safe_dump({'defaultSettings':{'guaranteedInstanceManagerCPU':json.dumps({'v1':e['LONGHORN_INSTANCE_CPU_PERCENT'],'v2':'12'},separators=(',',':')),'v1DataEngine':True,'v2DataEngine':False,'systemManagedCSIComponentsResourceLimits':json.dumps(csi_resources,separators=(',',':'))},'csi':{n+'ReplicaCount':int(e['LONGHORN_CSI_REPLICAS']) for n in ('attacher','provisioner','resizer','snapshotter')},'longhornUI':{'replicas':int(e['LONGHORN_CSI_REPLICAS'])}}))
---- original/manifests/admin-postgres.yaml
-+++ modified/manifests/admin-postgres.yaml
-@@ -99,7 +99,7 @@
-                   key: CLUSTER_DB_PASSWORD
-           resources:
-             requests:
--              cpu: 250m
-+              cpu: 150m
-               memory: 256Mi
-             limits:
-               cpu: "1"
---- original/desktop/install.ps1
-+++ modified/desktop/install.ps1
-@@ -3,9 +3,8 @@
-     [switch]$Build,
-     [string]$QtPrefix = '',
-     [string]$Generator = 'Ninja',
--    [switch]$LegacyBinary,
--    [switch]$TrustForBrowser,
--    [switch]$AddHostsEntry,
-+    [string]$CertificatePath = '',
-+    [switch]$TrustForUser,
-     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\KubernetesManager')
- )
- $ErrorActionPreference = 'Stop'
-@@ -16,6 +15,7 @@
-     if ($LASTEXITCODE -ne 0) { throw "$Command failed: $LASTEXITCODE" }
- }
- if ($Build) {
-+    Remove-Item -LiteralPath (Join-Path $Payload 'platform-cert-only.version') -ErrorAction SilentlyContinue
-     # Developer workstation with Qt6 and the matching C++ compiler. No Qt SDK needed on target PCs.
-     $cmakeArgs = @('-S', (Join-Path $Root 'src'), '-B', (Join-Path $Root 'build'), '-G', $Generator, '-DCMAKE_BUILD_TYPE=Release')
-     if ($QtPrefix) { $cmakeArgs += "-DCMAKE_PREFIX_PATH=$QtPrefix" }
-@@ -23,67 +23,63 @@
-     Invoke-Checked 'cmake' @('--build', (Join-Path $Root 'build'), '--config', 'Release')
-     Invoke-Checked 'cmake' @('--install', (Join-Path $Root 'build'), '--config', 'Release', '--prefix', $Payload)
-     if (-not (Get-ChildItem -LiteralPath $Payload -Recurse -Filter 'appv3.exe' -File)) { throw 'Build did not create appv3.exe.' }
--    Write-Host 'Payload ready. Distribute install.ps1 + payload + site to target PCs.'
-+    Set-Content -LiteralPath (Join-Path $Payload 'platform-cert-only.version') -Value '1' -Encoding Ascii
-+    Write-Host 'Payload ready. Distribute install.ps1 + payload; only ca.cer or ca.crt is needed for platform trust.'
-     return
- }
--$site = Join-Path $Root 'site'
--$configFile = Join-Path $site 'platform.json'
--$ca = Join-Path $site 'ca.cer'
--if (!(Test-Path -LiteralPath $configFile) -or !(Test-Path -LiteralPath $ca) -or !(Test-Path -LiteralPath (Join-Path $site 'ca.crt'))) { throw 'Missing site profile. Copy desktop/site from the installed platform.' }
--$cfg = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json
--$uri = [Uri]$cfg.apiUrl
--if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or $uri.Host -ne $cfg.apiHost -or $uri.Port -ne 443 -or $uri.AbsolutePath -ne '/' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) { throw 'Invalid API URL.' }
--$ip = [System.Net.IPAddress]::Parse([string]$cfg.adminIp)
--if ($ip.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { throw 'Expected IPv4.' }
--$sha = (Get-FileHash -LiteralPath $ca -Algorithm SHA256).Hash.ToLowerInvariant()
--if ($sha -ne ([string]$cfg.caSha256).ToLowerInvariant()) { throw 'CA fingerprint mismatch.' }
--$cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ca)
--if ($cert.NotAfter -le (Get-Date)) { throw 'Expired CA.' }
-+$marker = Join-Path $Payload 'platform-cert-only.version'
-+if (!(Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne '1') {
-+    throw 'Rebuild the new desktop source first (install.ps1 -Build). The old executable requires platform.json.'
-+}
- $exe = @(Get-ChildItem -LiteralPath $Payload -Recurse -Filter 'appv3.exe' -File)
--if ($exe.Count -ne 1) { throw 'Missing or ambiguous executable. Build once on developer PC (install.ps1 -Build) or copy the existing complete Qt deployment into payload.' }
--Write-Host "API: $($cfg.apiUrl) -> $ip"
--Write-Host "CA SHA-256: $sha"
--if ((Read-Host 'Compare the fingerprint with the server installer output. Confirm trusted source [YES]') -ne 'YES') { throw 'Installation cancelled.' }
--function Get-ResolvedIPs {
--    try { @([System.Net.Dns]::GetHostAddresses($uri.Host) | ForEach-Object { $_.IPAddressToString } | Sort-Object -Unique) } catch { @() }
-+if ($exe.Count -ne 1) { throw 'Missing or ambiguous executable. Rebuild the complete Qt payload.' }
-+if (!$CertificatePath) {
-+    foreach ($candidate in @('ca.cer','ca.crt','ca.pem','site\ca.cer','site\ca.crt')) {
-+        $candidate = Join-Path $Root $candidate
-+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $CertificatePath = $candidate; break }
-+    }
- }
--$resolved = @(Get-ResolvedIPs)
--if ($resolved.Count -ne 1 -or $resolved[0] -ne $ip.IPAddressToString) {
--    if (!$AddHostsEntry) { throw "Configure LAN DNS ($($uri.Host) -> $ip), or run setup elevated with -AddHostsEntry." }
--    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
--    if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw '-AddHostsEntry requires elevation as the same Windows user.' }
--    $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
--    foreach ($line in Get-Content -LiteralPath $hosts) {
--        $parts = @(($line -split '#',2)[0].Trim() -split '\s+' | Where-Object { $_ })
--        if ($parts.Count -gt 1 -and $parts[1..($parts.Count-1)] -contains $uri.Host) {
--            if ($parts[0] -ne $ip.IPAddressToString) { throw 'Conflicting hosts entry. Correct it manually; not overwritten.' }
-+$certBytes = $null
-+if ($CertificatePath) {
-+    $path = (Resolve-Path -LiteralPath $CertificatePath).ProviderPath
-+    $bytes = [IO.File]::ReadAllBytes($path)
-+    if ($bytes.Length -gt 1048576 -or [Text.Encoding]::ASCII.GetString($bytes).Contains('PRIVATE KEY')) { throw 'Expected a public certificate only.' }
-+    # Decode PEM explicitly for Windows PowerShell 5.1 as well as PowerShell 7.
-+    $text = [Text.Encoding]::ASCII.GetString($bytes)
-+    if ($text.Contains('-----BEGIN CERTIFICATE-----')) {
-+        $match = [regex]::Match($text,'(?s)^\s*-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\s]+?)\s*-----END CERTIFICATE-----\s*$')
-+        if (!$match.Success) { throw 'Expected exactly one PEM certificate.' }
-+        $bytes = [Convert]::FromBase64String($match.Groups[1].Value)
-+    }
-+    $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$bytes)
-+    try {
-+        $basic = @($cert.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.19' })
-+        if ($cert.HasPrivateKey -or $cert.Subject -ne $cert.Issuer -or $basic.Count -ne 1 -or
-+            !([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]$basic[0]).CertificateAuthority -or
-+            $cert.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -ne 'Kubernetes Local Root CA' -or
-+            $cert.NotBefore -gt (Get-Date) -or $cert.NotAfter -le (Get-Date)) { throw 'Invalid or expired platform root CA.' }
-+        $certBytes = $cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert)
-+        $sha = [Security.Cryptography.SHA256]::Create()
-+        try { $fingerprint = [BitConverter]::ToString($sha.ComputeHash($certBytes)).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
-+        Write-Host "CA SHA-256: $fingerprint"
-+        if ((Read-Host 'Confirm the certificate came from your administrator [YES]') -ne 'YES') { throw 'CA trust cancelled.' }
-+        if ($TrustForUser) {
-+            Write-Host 'Importing CA into the current user Trusted Root store (affects other applications too).'
-+            $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser')
-+            try { $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite); $store.Add($cert) } finally { $store.Close() }
-         }
--    }
--    if ((Read-Host "Add $ip $($uri.Host) to hosts [YES]") -ne 'YES') { throw 'DNS setup cancelled.' }
--    Copy-Item -LiteralPath $hosts -Destination "$hosts.platform-backup-$(Get-Date -Format yyyyMMddHHmmss)"
--    Add-Content -LiteralPath $hosts -Encoding Ascii -Value "`r`n$ip`t$($uri.Host) # KubernetesManager"
--    ipconfig /flushdns | Out-Null
--    $resolved = @(Get-ResolvedIPs)
--    if ($resolved.Count -ne 1 -or $resolved[0] -ne $ip.IPAddressToString) { throw 'DNS still not resolving to the administrative IP.' }
-+    } finally { $cert.Dispose() }
-+} elseif ($TrustForUser) {
-+    throw 'Provide -CertificatePath to import a new CA. An existing Windows Root CA needs no import.'
- }
--if ($LegacyBinary -or $TrustForBrowser) {
--    Write-Host 'This adds the platform CA to the current Windows user trust store (not just the app).'
--    if ((Read-Host 'Confirm CA trust for this user [YES]') -ne 'YES') { throw 'CA trust cancelled.' }
--    Import-Certificate -FilePath $ca -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
--}
--# Copy complete windeployqt/CMake payload. Never copy passwords or kubeconfig.
- New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
- Copy-Item -Path (Join-Path $Payload '*') -Destination $InstallDir -Recurse -Force
- $relative = $exe[0].FullName.Substring($Payload.Length).TrimStart('\')
- $installedExe = Join-Path $InstallDir $relative
- $exeDir = Split-Path -Parent $installedExe
--$targetSite = Join-Path $exeDir 'site'
--New-Item -ItemType Directory -Force -Path $targetSite | Out-Null
--Copy-Item -LiteralPath $configFile, $ca, (Join-Path $site 'ca.crt') -Destination $targetSite -Force
--# Compatible with already-built app and the new site profile loader.
--$reg = 'HKCU:\Software\PracaInz\KubernetesManager\api'
--New-Item -Path $reg -Force | Out-Null
--New-ItemProperty -Path $reg -Name 'baseUrl' -Value $cfg.apiUrl -PropertyType String -Force | Out-Null
-+if ($null -ne $certBytes -and !$TrustForUser) {
-+    [IO.File]::WriteAllBytes((Join-Path $exeDir 'ca.cer'),$certBytes)
-+}
- $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kubernetes Manager.lnk'
- $shell = New-Object -ComObject WScript.Shell
- $link = $shell.CreateShortcut($shortcut)
-@@ -91,4 +87,4 @@
- $link.WorkingDirectory = $exeDir
- $link.Save()
- Write-Host "Installed: $installedExe"
--Write-Host 'Start Kubernetes Manager from the Start menu and sign in.'
-+Write-Host 'No platform.json or hosts entry required for new CA. If no CA is present, choose a file at first launch.'
---- original/desktop/src/mainwindow.cpp
-+++ modified/desktop/src/mainwindow.cpp
-@@ -25,7 +25,7 @@
- #include <QFile>
- #include <QFileDialog>
- #include <QMessageBox>
--#include <QSettings>
-+#include "platformconnection.h"
- #include <QUrl>
- #include <QUuid>
- #include <QCryptographicHash>
-@@ -452,8 +452,7 @@
-         values = QJsonDocument(overrides).toJson(QJsonDocument::Compact);
-     }
-     if (values.size() > 5 * 1024 * 1024) { warn(tr("Values exceed 5 MiB.")); return; }
--    QSettings settings("PracaInz", "KubernetesManager");
--    QUrl base(settings.value("api/baseUrl", "https://api.twoja-domena.local/").toString());
-+    QUrl base = platformApiBaseUrl();
-     if (!base.isValid() || base.scheme() != "https" || base.host().isEmpty() ||
-         !base.userInfo().isEmpty() || base.hasQuery() || base.hasFragment()) {
-         warn(tr("API base URL must be a valid HTTPS address.")); return;
-@@ -527,7 +526,7 @@
-     request.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());
-     if (!scanOnly) request.setRawHeader("Idempotency-Key",key);
-     request.setRawHeader("Accept","application/json");
--    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-+    configurePlatformRequest(request);
-     QNetworkReply *reply = nullptr;
-     if (values.isEmpty()) {
-         request.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
-@@ -724,8 +723,7 @@
- {
-     if (m_sessionBusy || m_allowClose) return;
-     if (m_adminBusy || m_accessToken.isEmpty()) return;
--    QSettings settings("PracaInz","KubernetesManager");
--    QUrl base(settings.value("api/baseUrl","https://api.twoja-domena.local/").toString());
-+    QUrl base = platformApiBaseUrl();
-     if (!base.isValid() || base.scheme()!="https" || base.host().isEmpty() || !base.userInfo().isEmpty() || base.hasQuery() || base.hasFragment()) {
-         QMessageBox::warning(this,tr("Admin Management"),tr("Invalid HTTPS API address."));return;
-     }
-@@ -736,7 +734,7 @@
-     req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());
-     req.setRawHeader("Accept","application/json");
-     req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
--    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-+    configurePlatformRequest(req);
-     QNetworkReply *reply=nullptr;
-     if (method=="GET") reply=m_network->get(req);
-     else if (method=="DELETE") reply=m_network->deleteResource(req);
-@@ -793,8 +791,7 @@
- namespace {
- QUrl manualResourceEndpoint(const QString &path)
- {
--    QSettings settings("PracaInz","KubernetesManager");
--    QUrl base(settings.value("api/baseUrl","https://api.twoja-domena.local/").toString());
-+    QUrl base = platformApiBaseUrl();
-     if(!base.isValid()||base.scheme()!="https"||base.host().isEmpty()||!base.userInfo().isEmpty()||base.hasQuery()||base.hasFragment())return QUrl();
-     if(!base.path().endsWith('/'))base.setPath(base.path()+'/');
-     return base.resolved(QUrl(path));
-@@ -846,7 +843,7 @@
-     }
-     const QString selected=ui->namespacesCombo->currentData().toString();
-     ui->namespacesCombo->clear();ui->BaddResource->setEnabled(false);m_namespaceBusy=true;m_namespaceRefresh->setEnabled(false);ui->Bdeploy->setEnabled(false);updateResourceControls();
--    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-+    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");configurePlatformRequest(req);
-     auto *reply=m_network->get(req);
-     QTimer::singleShot(35000,reply,[reply](){if(!reply->isFinished())reply->abort();});
-     connect(reply,&QNetworkReply::finished,this,[this,reply,selected](){
-@@ -901,7 +898,7 @@
-         QMessageBox confirm(QMessageBox::Warning,tr("Cluster-wide resource creation"),tr("These resources are global to the entire cluster, not a client namespace:\n%1\nProceed with creation?").arg(globalResources.join(QStringLiteral("\n"))),QMessageBox::Yes|QMessageBox::Cancel,this);
-         confirm.setTextFormat(Qt::PlainText);confirm.setDefaultButton(QMessageBox::Cancel);if(confirm.exec()!=QMessageBox::Yes)return;
-     }
--    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-+    QNetworkRequest req(endpoint);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));configurePlatformRequest(req);
-     m_resourceBusy=true;ui->resourceCreation->setEnabled(false);
-     auto *reply=m_network->post(req,payload);QTimer::singleShot(195000,reply,[reply](){if(!reply->isFinished())reply->abort();});
-     connect(reply,&QNetworkReply::finished,this,[this,reply](){
-@@ -1037,7 +1034,7 @@
-     if (m_sessionBusy || m_allowClose) return;
-     if(m_cmBusy)return;const auto url=manualResourceEndpoint(path);if(url.isEmpty()||m_accessToken.isEmpty()||m_accessToken.contains('\r')||m_accessToken.contains('\n')){m_cmStatus->setText(tr("HTTPS API and valid login required."));return;}
-     m_cmBusy=true;if(auto *b=findChild<QPushButton*>(QStringLiteral("BeditClientInfo")))b->setEnabled(false);ui->clientsManageCombo->setEnabled(false);ui->BreloadCMan->setEnabled(false);ui->BdeleteClient->setEnabled(false);m_cmTree->setEnabled(false);m_cmStatus->setText(tr("Request in progress..."));
--    QNetworkRequest req(url);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-+    QNetworkRequest req(url);req.setRawHeader("Authorization","Bearer "+m_accessToken.toUtf8());req.setRawHeader("Accept","application/json");req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");configurePlatformRequest(req);
-     auto *reply=m_network->sendCustomRequest(req,method,body);QTimer::singleShot(250000,reply,[reply](){if(!reply->isFinished())reply->abort();});
-     connect(reply,&QNetworkReply::finished,this,[this,reply,done,method](){const auto data=reply->readAll();int code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();const bool ok=reply->error()==QNetworkReply::NoError&&code>=200&&code<300;reply->deleteLater();m_cmBusy=false;if(auto *b=findChild<QPushButton*>(QStringLiteral("BeditClientInfo")))b->setEnabled(!ui->clientsManageCombo->currentData().toString().isEmpty()&&QStringList{"active","suspended","failed","unverified"}.contains(ui->clientsManageCombo->currentData(Qt::UserRole+2).toString()));ui->clientsManageCombo->setEnabled(true);ui->BreloadCMan->setEnabled(true);ui->BdeleteClient->setEnabled(QStringList{"active","suspended","deleting"}.contains(ui->clientsManageCombo->currentData(Qt::UserRole+2).toString()));m_cmTree->setEnabled(true);if(!ok){const auto msg=manualError(code,data);m_cmStatus->setText(msg);if(method!="GET")QMessageBox::warning(this,tr("Client Management"),msg+tr("\nReload before retrying; the operation may be partially complete."));return;}m_cmStatus->clear();done(data);});
- }
-@@ -1113,7 +1110,7 @@
-     QNetworkRequest req(endpoint);
-     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-     req.setRawHeader("Accept", "application/json");
--    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-+    configurePlatformRequest(req);
-     const QByteArray body = QJsonDocument(QJsonObject{{"refreshToken", m_refreshToken}}).toJson(QJsonDocument::Compact);
-     setSessionBusy(true);
-     auto *reply = m_network->post(req, body);
-@@ -1168,7 +1165,7 @@
-     QNetworkRequest req(endpoint);
-     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-     req.setRawHeader("Accept", "application/json");
--    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-+    configurePlatformRequest(req);
-     const QByteArray body = QJsonDocument(QJsonObject{{"refreshToken", m_refreshToken}}).toJson(QJsonDocument::Compact);
-     setSessionBusy(true);
-     auto *reply = m_network->post(req, body);
+ def main():
+     nodes=get('nodes')['items']; pods=get('pods','-A')['items'];used=defaultdict(int);by_ns=defaultdict(int);pending=[];unbound=0
+     for p in pods:
+@@ -41,6 +51,13 @@
+         if not node.get('spec',{}).get('unschedulable') and available<reserve:bad=True
+     print(f'Unbound requests={unbound}m; total scheduled requests={sum(used.values())}m')
+     if pending:print('Unbound pods: '+', '.join(pending))
++    if '--fresh-preflight' in sys.argv and os.environ.get('PLATFORM_CPU_PROFILE')=='single':
++        if len(nodes)!=1 or nodes[0].get('spec',{}).get('unschedulable') or pending:
++            print('Profil single wymaga jednego schedulowalnego węzła bez nieprzydzielonych podów.',file=sys.stderr);return 1
++        node=nodes[0]; name=node['metadata']['name'];alloc=int(milli(node['status']['allocatable']['cpu']))
++        estimate=single_platform_estimate(alloc); projected=alloc-used[name]-estimate
++        print(f'Prognoza laboratoryjna: platforma={estimate}m, wolne po instalacji={projected}m; minimum={reserve}m (nie jest gwarancją).')
++        if projected<reserve: return 1
+     if '--strict' in sys.argv and (bad or pending):
+         print('CPU/readiness gate: insufficient reserve or unbound pods. Inspect kubectl describe pod/events.',file=sys.stderr);return 1
+     return 0
+--- a/manifests/render.py
++++ b/manifests/render.py
+@@ -43,4 +43,4 @@
+ # Explicit CSI resources: generated by Longhorn, not part of Helm's rendered workloads.
+ csi_names=('csi-attacher','csi-provisioner','csi-resizer','csi-snapshotter','longhorn-csi-plugin','node-driver-registrar','longhorn-liveness-probe')
+ csi_resources={n:{'requests':{'cpu':('50m' if n=='longhorn-csi-plugin' else '25m'),'memory':('128Mi' if n=='longhorn-csi-plugin' else '64Mi')}} for n in csi_names}
+-(out/'longhorn-values.yaml').write_text(yaml.safe_dump({'defaultSettings':{'guaranteedInstanceManagerCPU':json.dumps({'v1':e['LONGHORN_INSTANCE_CPU_PERCENT'],'v2':'12'},separators=(',',':')),'v1DataEngine':True,'v2DataEngine':False,'systemManagedCSIComponentsResourceLimits':json.dumps(csi_resources,separators=(',',':'))},'csi':{n+'ReplicaCount':int(e['LONGHORN_CSI_REPLICAS']) for n in ('attacher','provisioner','resizer','snapshotter')},'longhornUI':{'replicas':int(e['LONGHORN_CSI_REPLICAS'])}}))
++(out/'longhorn-values.yaml').write_text(yaml.safe_dump({'defaultSettings':{'guaranteedInstanceManagerCPU':json.dumps({'v1':e['LONGHORN_INSTANCE_CPU_PERCENT'],'v2':'12'},separators=(',',':')),'v1DataEngine':True,'v2DataEngine':False,'systemManagedCSIComponentsResourceLimits':json.dumps(csi_resources,separators=(',',':'))},'csi':{n+'ReplicaCount':int(e['LONGHORN_CSI_REPLICAS']) for n in ('attacher','provisioner','resizer','snapshotter')},'longhornUI':{'replicas':int(e['LONGHORN_CSI_REPLICAS'])},'longhornGlobalManager':{'replicas':int(e['LONGHORN_GLOBAL_MANAGER_REPLICAS'])}}))
+--- /dev/null
++++ b/manifests/gateway-preflight.py
+@@ -0,0 +1,19 @@
++#!/usr/bin/env python3
++"""Read-only validation of RKE2-managed Gateway API before platform installation."""
++import json, re, subprocess, sys
++
++def validate(items):
++    by_name={d['metadata']['name']:d for d in items}
++    for name in ('gatewayclasses','gateways','httproutes','grpcroutes','referencegrants','backendtlspolicies'):
++        full=name+'.gateway.networking.k8s.io'
++        d=by_name.get(full)
++        if not d: raise ValueError('Brak CRD RKE2: '+full)
++        version=d['metadata'].get('annotations',{}).get('gateway.networking.k8s.io/bundle-version','')
++        if not re.fullmatch(r'v?1\.6\.\d+',version):
++            raise ValueError(f'{full}: wymagany pakiet Gateway API 1.6.x dla Envoy 1.10.0, znaleziono {version!r}. Nie usuwaj polityki safe-upgrades.')
++        if not any(c['type']=='Established' and c['status']=='True' for c in d.get('status',{}).get('conditions',[])):
++            raise ValueError(full+' nie jest Established')
++    return 'Gateway API RKE2 1.6.x: OK (CRD pozostają bez zmian)'
++if __name__=='__main__':
++    try: print(validate(json.loads(subprocess.check_output(['kubectl','get','crd','-o','json'],text=True))['items']))
++    except (ValueError,subprocess.CalledProcessError) as e: print(e,file=sys.stderr);sys.exit(1)
+--- a/tests/test_offline.py
++++ b/tests/test_offline.py
+@@ -2,6 +2,7 @@
+ """Offline regression tests; not a substitute for installing on a real RKE2/Windows host."""
+ import importlib.util,json,os,pathlib,re,subprocess,tempfile,unittest,xml.etree.ElementTree as ET
+ import yaml
++from unittest.mock import patch
+ ROOT=pathlib.Path(__file__).resolve().parents[1]
+ def mod(name):
+     s=importlib.util.spec_from_file_location(name,ROOT/'manifests'/f'{name}.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+@@ -23,16 +24,48 @@
+                 route=docs('admin-route.yaml')[0]['spec'];self.assertNotIn('hostnames',route);self.assertEqual(route['parentRefs'][0]['name'],'admin-gateway')
+                 g=next(x for x in docs('gateways.yaml') if x['kind']=='Gateway' and x['metadata']['name']=='admin-gateway')
+                 listener=g['spec']['listeners'][0];self.assertNotIn('hostname',listener);self.assertEqual(listener['protocol'],'HTTPS');self.assertEqual(listener['allowedRoutes']['namespaces']['selector']['matchLabels']['kubernetes.io/metadata.name'],'admin-api')
+-                self.assertEqual(docs('api.yaml')[0]['spec']['template']['spec']['containers'][0]['resources']['requests']['cpu'],'150m')
++                self.assertEqual(docs('api.yaml')[0]['spec']['template']['spec']['containers'][0]['resources']['requests']['cpu'],'100m' if replicas=='1' else '150m')
+                 self.assertEqual(docs('postgres.yaml')[-1]['spec']['template']['spec']['containers'][0]['resources']['requests']['cpu'],'150m')
+                 self.assertEqual(str(docs('storage.yaml')[0]['parameters']['numberOfReplicas']),replicas)
+                 self.assertEqual(docs('storage.yaml')[0]['parameters']['encrypted'],'true')
+                 csi=yaml.safe_load((p/'longhorn-values.yaml').read_text());self.assertEqual(csi['csi']['attacherReplicaCount'],1);self.assertEqual(len(json.loads(csi['defaultSettings']['systemManagedCSIComponentsResourceLimits'])),7)
++                self.assertEqual(csi['longhornGlobalManager']['replicas'],int(replicas))
++                self.assertEqual(json.loads(csi['defaultSettings']['guaranteedInstanceManagerCPU'])['v1'],'8' if replicas=='1' else '12')
++                for proxy in (x for x in docs('gateways.yaml') if x['kind']=='EnvoyProxy'):
++                    self.assertEqual(proxy['spec']['provider']['kubernetes']['envoyDeployment']['container']['resources']['requests']['cpu'],'50m' if replicas=='1' else '100m')
+     def test_cpu_profile_keeps_limits_and_memory(self):
+         d={'apiVersion':'apps/v1','kind':'Deployment','spec':{'template':{'spec':{'containers':[{'name':'app','resources':{'requests':{'cpu':'1','memory':'500Mi'},'limits':{'cpu':'30m','memory':'1Gi'}}}], 'initContainers':[{'name':'init'}]}}}}
+         out=yaml.safe_load(cpu.render(yaml.safe_dump(d),'metallb'))['spec']['template']['spec']
+         self.assertEqual(out['containers'][0]['resources'],{'requests':{'cpu':'30m','memory':'500Mi'},'limits':{'cpu':'30m','memory':'1Gi'}})
+         self.assertEqual(out['initContainers'][0]['resources']['requests']['cpu'],'50m')
++    def test_single_profile_requests(self):
++        d={'kind':'Deployment','spec':{'template':{'spec':{'containers':[{'name':'velero','resources':{'requests':{'memory':'128Mi'},'limits':{'cpu':'1'}}}]}}}}
++        for component,expected in [('metallb',25),('eg',50),('cert-manager',25),('velero',50),('vpa',25)]:
++            with patch.dict(os.environ,{'PLATFORM_CPU_PROFILE':'single'}):
++                c=yaml.safe_load(cpu.render(yaml.safe_dump(d),component))['spec']['template']['spec']['containers'][0]
++                self.assertEqual(c['resources']['requests'],{'cpu':f'{expected}m','memory':'128Mi'})
++                self.assertEqual(c['resources']['limits']['cpu'],'1')
++    def test_measured_budget(self):
++        env=dict(API_CPU_REQUEST='100m',POSTGRES_CPU_REQUEST='150m',SEAWEEDFS_CPU_REQUEST='75m',ENVOY_PROXY_CPU_REQUEST='50m',LONGHORN_GLOBAL_MANAGER_REPLICAS='1',LONGHORN_CSI_REPLICAS='1',LONGHORN_INSTANCE_CPU_PERCENT='8')
++        with patch.dict(os.environ,env):
++            self.assertEqual(audit.single_platform_estimate(4000),1615)
++            self.assertEqual(4000-1575-audit.single_platform_estimate(4000),810)
++    def test_gateway_preflight(self):
++        g=mod('gateway-preflight')
++        items=[{'metadata':{'name':n+'.gateway.networking.k8s.io','annotations':{'gateway.networking.k8s.io/bundle-version':'v1.6.3'}},'status':{'conditions':[{'type':'Established','status':'True'}]}} for n in ('gatewayclasses','gateways','httproutes','grpcroutes','referencegrants','backendtlspolicies')]
++        self.assertIn('OK',g.validate(items))
++        items[0]['metadata']['annotations']['gateway.networking.k8s.io/bundle-version']='v1.4.0'
++        with self.assertRaises(ValueError):g.validate(items)
++        with self.assertRaises(ValueError):g.validate(items[1:])
++    def test_installer_regressions(self):
++        s=(ROOT/'install.sh').read_text()
++        self.assertIn('chmod 0755 manifests/cpu-profile.py',s)
++        self.assertIn('--set crds.gatewayAPI.enabled=false',s)
++        self.assertIn('--skip-crds --set crds.enabled=false',s)
++        self.assertNotIn('systemctl start platform-postgres-backup.service',s)
++        self.assertIn('TimeoutStartSec=${DB_BACKUP_TIMEOUT_SEC}s',s)
++        self.assertIn('chmod 0644 desktop/site/ca.crt desktop/site/ca.cer',s)
++        self.assertIn('cpu-audit.py --strict',s)
+     def test_audit_scheduler_init_and_overhead(self):
+         def c(m,side=False):return {'resources':{'requests':{'cpu':m}},**({'restartPolicy':'Always'} if side else {})}
+         p={'spec':{'containers':[c('100m'),c('50m')],'initContainers':[c('40m',True),c('300m')],'overhead':{'cpu':'10m'}}}
+--- a/README-PL.md
++++ b/README-PL.md
+@@ -1,4 +1,4 @@
+-# Platforma Kubernetes Manager — poprawki instalacji 4 vCPU i certyfikat-only
++# Platforma Kubernetes Manager — instalator 4 vCPU, rewizja 2
+ 
+ Pakiet odtworzony z 177 przesłanych plików (jedna identyczna kopia `httprouteconfig.ui` została pominięta). Katalogi `backend/cmd/server`, `backend/templates`, `desktop/src`, `manifests`, `migrations` i `examples` odtworzono według zależności z Dockerfile, CMakeLists i install.sh. Nie jest to checkout całego repozytorium: nie dołączono brakującego folderu `rke2setup`, `go.sum`, binarnego payload Qt ani historycznych logów instalacji. Pliki Go i SQL pozostawiono bez zmian merytorycznych. Domyślna wersja API pozostaje `yoghlol/pracainz:1.1` zgodnie z dostarczonym `platform.conf`.
+ 
+@@ -42,7 +42,7 @@
+ 
+ ## 2. Nowa instalacja
+ 
+-`install.sh` nadal zakłada gotowy klaster RKE2. Po `--full` zainstaluj go ponownie z dotychczasowych skryptów `rke2setup` (nie zostały przesłane), z Metrics API, CRD snapshot-controller i CNI obsługującym NetworkPolicy. Przy nowej instalacji nie zmieniaj bez potrzeby wersji komponentów. Zapewnij wystarczający RAM i dysk SSD, wolne adresy MetalLB poza DHCP, dostęp do rejestrów i zgodny kubeconfig. Profil jednowęzłowy to profil laboratoryjny, nie HA; Longhorn oficjalnie zaleca dla produkcji co najmniej trzy węzły po 4 vCPU.
++`install.sh` nadal zakłada gotowy klaster RKE2. Po `--full` zainstaluj go ponownie z dotychczasowych skryptów `rke2setup` (nie zostały przesłane), z Metrics API, CRD snapshot-controller i CNI obsługującym NetworkPolicy. Ta rewizja jest przeznaczona dla RKE2 1.36 z dostarczonym przez RKE2 Gateway API 1.6.x. Envoy Gateway przypięto do 1.10.0; instalator sprawdza istniejące CRD przed modyfikacją klastra, instaluje tylko CRD Envoy i nie obchodzi polityki safe-upgrades. Pozostałe wersje pozostawiono bez zmian. Zapewnij wystarczający RAM i dysk SSD, wolne adresy MetalLB poza DHCP, dostęp do rejestrów i zgodny kubeconfig. Profil jednowęzłowy to profil laboratoryjny, nie HA; Longhorn oficjalnie zaleca dla produkcji co najmniej trzy węzły po 4 vCPU.
+ 
+ Domyślnie `platform.conf` oznacza jeden węzeł, 4 vCPU i `LONGHORN_REPLICAS=1`. `platform-3nodes.conf` zachowuje trzy repliki danych oraz przykładowe `local root@worka root@workb` z oryginalnej konfiguracji. Wybierz właściwy plik, zweryfikuj IP i SSH. Nie używaj domyślnego profilu jednowęzłowego na trzech maszynach. `CPU_RESERVE_M=500` to minimalny zapas requestów na każdy schedulowalny węzeł, nie limit rzeczywistego zużycia.
+ 
+@@ -60,9 +60,9 @@
+ # sudo bash install.sh platform-3nodes.conf
+ ```
+ 
+-Instalator sprawdza istniejący klaster, konfigurację, stan, dostępne API i zależności. Jeśli etap nie powiedzie się, zachowuje Secrety, PVC i state. Nie kasuj `state` w celu wymuszenia ponowienia na tym samym częściowo zainstalowanym klastrze. Ponów z tym samym plikiem i niezmienionymi źródłami; hash kontroluje konfigurację, migracje i manifesty. Zmiana pakietu w trakcie rozpoczętej instalacji wymaga świadomej decyzji o resecie.
++Instalator sprawdza istniejący klaster, konfigurację, stan, dostępne API i zależności. Jeśli etap nie powiedzie się, zachowuje Secrety, PVC i state. Nie kasuj `state` w celu wymuszenia ponowienia na tym samym częściowo zainstalowanym klastrze. Ponów z tym samym plikiem i niezmienionymi źródłami; hash kontroluje konfigurację, migracje i manifesty. Ten pakiet jest do świeżej instalacji. Nie nakładaj go na istniejący state ani nie zmieniaj ręcznie hash/markera. Jeśli testujesz ponowną instalację, najpierw użyj odpowiedniej procedury deinstalacji starej wersji po zabezpieczeniu danych i sprawdzeniu jej wyniku. Nie wykonuj deinstalacji tylko w celu zastosowania nowej paczki na działającym środowisku.
+ 
+-Nowy profil nadaje jawne requesty przed startem Helm workloads przez post-renderer (`manifests/cpu-profile.py`), w VPA przed uruchomieniem upstream skryptu, a w Longhorn dla dynamicznych CSI przez ustawienia natywne. Pozostawiono domyślny 12% request Instance Manager V1, V2 wyłączony, CSI po jednej replice. Dla Envoy ustawiono requesty proxy i shutdown-manager; dla Velero serwera, node-agent, data mover i maintenance jobs. Ustawienia pamięci zasadniczo zachowano, dla komponentów CSI i data mover nadano jawne requesty pamięci. Nie obniżano globalnie requestów klientów ani nie wymuszano zmian w RKE2. Nie wszystkie Helm hooki i przyszłe dynamiczne Pody są objęte post-rendererem, dlatego faktyczne wartości sprawdza audyt działającego klastra. Na końcu instalator wymaga co najmniej 500m wolnego allocatable CPU i braku nieprzydzielonych aktywnych Podów. Może się zatrzymać, jeśli rzeczywisty klaster nie mieści się w tym budżecie. Nie jest to gwarancja wydajności, liczby klientów ani braku OOM.
++Nowy profil nadaje jawne requesty przed startem Helm workloads przez post-renderer (`manifests/cpu-profile.py`), w VPA przed uruchomieniem upstream skryptu, a w Longhorn dla dynamicznych CSI przez ustawienia natywne. Profil single: 8% request Instance Manager V1 (320m na 4000m), jeden Global Manager; profil multi: 12% i trzy Global Managery. V2 wyłączony, CSI po jednej replice w obu wariantach. W profilu single: API 100m, PostgreSQL 150m, oba proxy po 50m + 20m shutdown-manager, Envoy controller 50m, cert-manager/VPA/MetalLB po 25m na kontener, Velero 50m na serwer/node-agent, SeaweedFS 75m. Dla bazowego RKE2 1575m model z pomiaru użytkownika przewiduje 3190m łącznie i 810m wolnego CPU, nie jest to wynik ponownej instalacji. Preflight profilu single odrzuci za małą prognozowaną pojemność przed zapisaniem markera; końcowy audyt nadal wymaga rzeczywistego zapasu 500m. Dla Envoy ustawiono requesty proxy i shutdown-manager; dla Velero serwera, node-agent, data mover i maintenance jobs. Ustawienia pamięci zasadniczo zachowano, dla komponentów CSI i data mover nadano jawne requesty pamięci. Nie obniżano globalnie requestów klientów ani nie wymuszano zmian w RKE2. Nie wszystkie Helm hooki i przyszłe dynamiczne Pody są objęte post-rendererem, dlatego faktyczne wartości sprawdza audyt działającego klastra. Na końcu instalator wymaga co najmniej 500m wolnego allocatable CPU i braku nieprzydzielonych aktywnych Podów. Może się zatrzymać, jeśli rzeczywisty klaster nie mieści się w tym budżecie. Nie jest to gwarancja wydajności, liczby klientów ani braku OOM.
+ 
+ ```bash
+ export PATH=/var/lib/rancher/rke2/bin:/usr/local/bin:$PATH
+@@ -71,6 +71,8 @@
+ sudo env PATH="$PATH" KUBECONFIG="$KUBECONFIG" kubectl get pods -A -o wide
+ sudo env PATH="$PATH" KUBECONFIG="$KUBECONFIG" kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp
+ ```
++
++Etap db-timer nie wykonuje wymuszonej kopii: uruchamia i sprawdza timer systemd, a pierwsza kopia następuje zgodnie z harmonogramem (Persistent=true może wyzwolić zaległe uruchomienie) lub po ręcznym `systemctl start --no-block platform-postgres-backup.service`. Usługa ma limit DB_BACKUP_TIMEOUT_SEC=900 sekund, a jej wynik można sprawdzić w `journalctl -u platform-postgres-backup.service`. Nie potwierdzono poprawności samego backupu na żywo. Publiczny CA otrzymuje 0644, katalog desktop/site 0755; nie zmieniono uprawnień state ani kluczy. Katalogi nadrzędne muszą pozwalać użytkownikowi SCP na przejście. Post-renderer otrzymuje chmod 0755 automatycznie po etapie tools, niezależnie od sposobu rozpakowania.
+ 
+ Pozostałe poprawki: sprawdzenie topologii przed markerem instalacji, szersza suma kontrolna stanu, dodatkowe oczekiwanie na CSI, startup probe i gotowość PostgreSQL na TCP (nie tymczasowy serwer inicjalizacji), sprawdzenie połączeń bazowych, walidacja nazwy migracji, potwierdzenie administratora, konfiguracja Velero przed instalacją oraz diagnostyka zdarzeń/PVC/CPU przy błędach. Nie usunięto Stage 71 ani AppArmor, szyfrowania dysku, NetworkPolicy czy ograniczeń RBAC. Nie stosować `kubectl apply -f manifests/` na całym katalogu: część plików to szablony i zależne etapy.
+ 
+@@ -120,14 +122,14 @@
+ 
+ ## 4. Co zweryfikowano, a co pozostaje do sprawdzenia
+ 
+-`TESTY.txt`: 9 testów offline zakończonych powodzeniem, w tym Bash, oba profile, obliczanie requestów, stage71, kolejność migracji, kompletność CMake/UI, dry-run uninstall, i lokalny model TLS IP SAN (OpenSSL odrzuca zły IP). Nie uruchomiono pełnej instalacji, pobrania Helm Charts, server-side dry-run na rzeczywistym klastrze, deinstalacji z `--execute`, testów backup/restore ani połączenia Windows z Envoy. Go wymaga 1.26.0, dostępne było 1.23.2. Qt 6 i PowerShell nie były dostępne. Dlatego nie należy traktować tego archiwum jako produkcyjnie zweryfikowanego release'u. Brak pełnego wcześniejszego chatu „Przesyłanie kontekstu aplikacji” i historycznych logów oznacza, że nie można potwierdzić usunięcia wszystkich błędów, których nie ma w dostarczonych źródłach. Wersje przypięte przez autora zachowano, nie wykonano migracji wersji; Envoy Gateway 1.6 to starsza linia, do produkcji wymaga osobnego przeglądu wsparcia/aktualizacji.
++`TESTY.txt`: 13 testów offline zakończonych powodzeniem, w tym Bash, render obu profili, profil CPU, model budżetu, preflight Gateway API, regresje instalatora, stage71, kolejność migracji, kompletność CMake/UI, dry-run uninstall oraz lokalny model TLS IP SAN. Nie wykonano pełnej instalacji tej rewizji, pobrania Helm Charts, server-side dry-run na rzeczywistym klastrze, deinstalacji z `--execute`, testów backup/restore ani połączenia Windows z Envoy. Backend i desktop pozostają bez zmian względem poprzedniej paczki. Skrypt uninstall.sh również nie został zmieniony w tej rewizji; wcześniejsze problemy sprzątania nie są uznane za rozwiązane. RKE2 1.36.6, Gateway API 1.6.3 i Envoy 1.10.0 to konfiguracja potwierdzona ręcznie w logach użytkownika, nie nowy test tej paczki.
+ 
+ Zalecane testy na docelowym środowisku: świeża instalacja aż do `state/finished.done`, `cpu-audit.py --strict`, pobranie i zweryfikowanie certyfikatu, Windows oba źródła CA oraz odrzucenie złego CA, logowanie i odświeżanie tokenu, provisioning, ręczne wdrożenie WordPress, Helm, backup i restore, usunięcie klienta, a dopiero później próba ponownego pełnego resetu.
+ 
+ Dokumentacja zewnętrzna użyta do potwierdzenia konfiguracji:
+ - RKE2 uninstall: https://docs.rke2.io/install/uninstall
+ - Longhorn 1.13 settings/Helm/uninstall: https://longhorn.io/docs/1.13.0/references/settings/ ; https://longhorn.io/docs/1.13.0/references/helm-values/ ; https://longhorn.io/docs/1.13.0/deploy/uninstall/
+-- Envoy Gateway 1.6: https://gateway.envoyproxy.io/v1.6/tasks/operations/customize-envoyproxy/
++- Envoy Gateway 1.10: https://gateway.envoyproxy.io/v1.10/install/install-helm/
+ - Velero 1.19: https://velero.io/docs/v1.19/customize-installation/
+ - Qt 6 certificate APIs: https://doc.qt.io/qt-6/qsslcertificate.html ; https://doc.qt.io/qt-6/qsslcertificateextension.html
+ - Windows certificate stores: https://learn.microsoft.com/en-us/windows/win32/seccrypto/system-store-locations
+--- a/TESTY.txt
++++ b/TESTY.txt
+@@ -1,41 +1,26 @@
++REWIZJA 2 – testy lokalne, bez dostępu do klastra.
++Polecenie: python3 tests/test_offline.py
++Wynik: 13/13 OK. Wykonano również bash -n install.sh.
++
++Nie wykonano: świeżej instalacji RKE2, Helm/kubectl na klastrze, backup/restore,
++pełnej deinstalacji, testu wydajności pod obciążeniem ani kompilacji desktopa.
++Model: 3975m -> 3190m; 810m wolne przy bazowych 1575m i allocatable 4000m.
++To prognoza oparta o pomiary użytkownika, nie pomiar z rewizji 2.
+ test_audit_scheduler_init_and_overhead (__main__.Offline.test_audit_scheduler_init_and_overhead) ... ok
+ test_cpu_profile_keeps_limits_and_memory (__main__.Offline.test_cpu_profile_keeps_limits_and_memory) ... ok
+ test_desktop_sources_present_and_tls (__main__.Offline.test_desktop_sources_present_and_tls) ... ok
++test_gateway_preflight (__main__.Offline.test_gateway_preflight) ... ok
++test_installer_regressions (__main__.Offline.test_installer_regressions) ... ok
++test_measured_budget (__main__.Offline.test_measured_budget) ... ok
+ test_migrations (__main__.Offline.test_migrations) ... ok
+ test_openssl_ip_san_model (__main__.Offline.test_openssl_ip_san_model) ... ok
+ test_render_both_profiles (__main__.Offline.test_render_both_profiles) ... ok
+ test_shell_syntax (__main__.Offline.test_shell_syntax) ... ok
++test_single_profile_requests (__main__.Offline.test_single_profile_requests) ... ok
+ test_stage71_original_policy_compatibility (__main__.Offline.test_stage71_original_policy_compatibility) ... ok
+ test_uninstall_offline_dry_run (__main__.Offline.test_uninstall_offline_dry_run) ... ok
+ 
+ ----------------------------------------------------------------------
+-Ran 9 tests in 5.552s
++Ran 13 tests in 4.328s
+ 
+ OK
+-
+-Go build blocked:
+-go: go.mod requires go >= 1.26.0 (running go 1.23.2; GOTOOLCHAIN=local)
+-
+-Qt configure blocked:
+--- The CXX compiler identification is GNU 14.2.0
+--- Detecting CXX compiler ABI info
+--- Detecting CXX compiler ABI info - done
+--- Check for working CXX compiler: /usr/bin/c++ - skipped
+--- Detecting CXX compile features
+--- Detecting CXX compile features - done
+-CMake Error at CMakeLists.txt:4 (find_package):
+-  Could not find a package configuration file provided by "QT" with any of
+-  the following names:
+-
+-    Qt6Config.cmake
+-    qt6-config.cmake
+-
+-  Add the installation prefix of "QT" to CMAKE_PREFIX_PATH or set "QT_DIR" to
+-  a directory containing one of the above files.  If "QT" provides a separate
+-  development package or SDK, be sure it has been installed.
+-
+-
+--- Configuring incomplete, errors occurred!
+-
+-PowerShell: not installed; no parser/runtime test.
+-Kubernetes/Helm: unavailable; no live deployment.

@@ -1,41 +1,26 @@
+REWIZJA 2 – testy lokalne, bez dostępu do klastra.
+Polecenie: python3 tests/test_offline.py
+Wynik: 13/13 OK. Wykonano również bash -n install.sh.
+
+Nie wykonano: świeżej instalacji RKE2, Helm/kubectl na klastrze, backup/restore,
+pełnej deinstalacji, testu wydajności pod obciążeniem ani kompilacji desktopa.
+Model: 3975m -> 3190m; 810m wolne przy bazowych 1575m i allocatable 4000m.
+To prognoza oparta o pomiary użytkownika, nie pomiar z rewizji 2.
 test_audit_scheduler_init_and_overhead (__main__.Offline.test_audit_scheduler_init_and_overhead) ... ok
 test_cpu_profile_keeps_limits_and_memory (__main__.Offline.test_cpu_profile_keeps_limits_and_memory) ... ok
 test_desktop_sources_present_and_tls (__main__.Offline.test_desktop_sources_present_and_tls) ... ok
+test_gateway_preflight (__main__.Offline.test_gateway_preflight) ... ok
+test_installer_regressions (__main__.Offline.test_installer_regressions) ... ok
+test_measured_budget (__main__.Offline.test_measured_budget) ... ok
 test_migrations (__main__.Offline.test_migrations) ... ok
 test_openssl_ip_san_model (__main__.Offline.test_openssl_ip_san_model) ... ok
 test_render_both_profiles (__main__.Offline.test_render_both_profiles) ... ok
 test_shell_syntax (__main__.Offline.test_shell_syntax) ... ok
+test_single_profile_requests (__main__.Offline.test_single_profile_requests) ... ok
 test_stage71_original_policy_compatibility (__main__.Offline.test_stage71_original_policy_compatibility) ... ok
 test_uninstall_offline_dry_run (__main__.Offline.test_uninstall_offline_dry_run) ... ok
 
 ----------------------------------------------------------------------
-Ran 9 tests in 5.552s
+Ran 13 tests in 4.328s
 
 OK
-
-Go build blocked:
-go: go.mod requires go >= 1.26.0 (running go 1.23.2; GOTOOLCHAIN=local)
-
-Qt configure blocked:
--- The CXX compiler identification is GNU 14.2.0
--- Detecting CXX compiler ABI info
--- Detecting CXX compiler ABI info - done
--- Check for working CXX compiler: /usr/bin/c++ - skipped
--- Detecting CXX compile features
--- Detecting CXX compile features - done
-CMake Error at CMakeLists.txt:4 (find_package):
-  Could not find a package configuration file provided by "QT" with any of
-  the following names:
-
-    Qt6Config.cmake
-    qt6-config.cmake
-
-  Add the installation prefix of "QT" to CMAKE_PREFIX_PATH or set "QT_DIR" to
-  a directory containing one of the above files.  If "QT" provides a separate
-  development package or SDK, be sure it has been installed.
-
-
--- Configuring incomplete, errors occurred!
-
-PowerShell: not installed; no parser/runtime test.
-Kubernetes/Helm: unavailable; no live deployment.
