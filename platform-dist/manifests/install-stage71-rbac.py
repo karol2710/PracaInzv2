@@ -66,11 +66,42 @@ def dry_replace(obj, should_allow=True, expected=''):
         path = base + '/namespaces/' + meta['namespace'] + '/' + obj['kind'].lower() + 's/' + meta['name']
     else:
         raise RuntimeError('Unsupported RBAC kind')
-    p = run('replace','--as='+ACTOR,'--raw='+path+'?dryRun=All','-f','-',data=json.dumps(obj),check=False)
-    if should_allow:
-        if p.returncode: raise RuntimeError('Valid RBAC dry-run rejected: '+p.stderr.strip())
-    elif p.returncode==0 or expected not in (p.stderr+p.stdout):
-        raise RuntimeError('Invalid RBAC dry-run was not rejected by expected policy: '+p.stderr.strip())
+    for attempt in range(30):
+        p = run(
+            'replace',
+            '--as=' + ACTOR,
+            '--raw=' + path + '?dryRun=All',
+            '-f', '-',
+            data=json.dumps(obj),
+            check=False
+        )
+
+        output = p.stderr + p.stdout
+
+        if should_allow and p.returncode == 0:
+           return
+
+        if not should_allow and p.returncode != 0 and expected in output:
+           return
+
+        print(
+           f"RBAC verification: {meta['name']}, "
+           f"attempt {attempt + 1}/30, "
+           f"expected_allow={should_allow}, rc={p.returncode}",
+           flush=True
+        )
+
+        if attempt < 29:
+         time.sleep(2)
+
+    raise RuntimeError(
+        f"RBAC verification failed for {meta['name']}; "
+        f"expected_allow={should_allow}; "
+        f"expected_policy={expected}; "
+        f"rc={p.returncode}; "
+        f"stderr={p.stderr.strip()}; "
+        f"stdout={p.stdout[:500]}"
+    )
 
 
 def exact(group,resource,names):

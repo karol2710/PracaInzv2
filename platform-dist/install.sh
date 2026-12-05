@@ -66,7 +66,7 @@ exec 9>state/install.lock
 flock -n 9 || { echo 'Instalator już pracuje'; exit 1; }
 SECRET_TMP=''
 trap 'if [[ -n ${SECRET_TMP:-} ]]; then rm -rf -- "$SECRET_TMP"; fi' EXIT
-diagnose(){ local rc=$1 line=$2; trap - ERR; set +e; echo "BŁĄD instalacji (linia $line, kod $rc). Zachowaj state, PVC i Secrety. Po naprawie ponów ten sam instalator." >&2; kubectl get pods -A -o wide >&2; kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40 >&2; python3 manifests/cpu-audit.py >&2; exit "$rc"; }
+diagnose(){ local rc=$1 line=$2; trap - ERR; set +e; echo "BŁĄD instalacji (linia $line, kod $rc). Zachowaj state, PVC i Secrety. Po naprawie ponów ten sam instalator." >&2; kubectl get pods -A -o wide >&2; kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40 >&2; python3 "$ROOT/manifests/cpu-audit.py" >&2; exit "$rc"; }
 trap 'diagnose "$?" "$LINENO"' ERR
 log(){ printf '\n===== %s =====\n' "$*"; }
 die(){ echo "$*" >&2; exit 1; }

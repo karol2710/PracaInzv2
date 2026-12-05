@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Destructive, dedicated platform clusters only. Dry run by default.
 set -Eeuo pipefail
+trap 'rc=$?; echo "UNINSTALL ERROR: line $LINENO, exit code $rc: $BASH_COMMAND" >&2' ERR
 umask 077
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT"
@@ -106,7 +107,7 @@ confirm(){
 }
 if [[ $LOCAL_ONLY == true ]]; then
  host=$(hostname); printf 'OFFLINE local RKE2 and Longhorn reset on %s\n' "$host"
- confirm "USUN $host"
+ confirm "Delete $host"
  node_reset "$host"
  clear_local_state
  exit 0
@@ -154,7 +155,7 @@ for n in json.load(sys.stdin)["items"]:
  print(s)'; }
 clients=$(list_clients) || die 'Cannot verify client namespaces.'
 printf 'Client namespaces:\n%s\n' "$clients"
-confirm "USUN $uid"
+confirm "Delete $(hostname)"
 stop_db_timer
 k(){ kubectl "$@"; }
 ns_exists(){ [[ -n $(k get ns "$1" --ignore-not-found -o name) ]]; }
@@ -237,7 +238,38 @@ if [[ -n $(k get crd verticalpodautoscalers.autoscaling.k8s.io --ignore-not-foun
   [[ -d "$ROOT/state/vpa-cleanup/.git" ]] || git clone --depth 1 --branch "vertical-pod-autoscaler-${VPA_VERSION:?}" https://github.com/kubernetes/autoscaler.git "$ROOT/state/vpa-cleanup"
   vpa="$ROOT/state/vpa-cleanup/vertical-pod-autoscaler"
  fi
- (cd "$vpa"; TAG="$VPA_VERSION" bash hack/vpa-down.sh)
+ vpa_rc=0
+ (cd "$vpa"; TAG="$VPA_VERSION" bash hack/vpa-down.sh) || vpa_rc=$?
+
+ echo "VPA uninstall exit code: $vpa_rc"
+
+ remaining=$(kubectl -n kube-system get deployment \
+    vpa-admission-controller \
+    vpa-recommender \
+    vpa-updater \
+    --ignore-not-found -o name)
+
+ if [[ -n "$remaining" ]]; then
+    die "VPA deployments remain: $remaining"
+ fi
+
+ remaining=$(kubectl get crd \
+    verticalpodautoscalers.autoscaling.k8s.io \
+    verticalpodautoscalercheckpoints.autoscaling.k8s.io \
+    --ignore-not-found -o name)
+
+ if [[ -n "$remaining" ]]; then
+     die "VPA CRDs remain: $remaining"
+ fi
+
+ remaining=$(kubectl get mutatingwebhookconfiguration \
+    vpa-webhook-config --ignore-not-found -o name)
+
+ if [[ -n "$remaining" ]]; then
+     die "VPA webhook remains: $remaining"
+ fi
+
+ echo "VPA removal verified."
 fi
 for ns in longhorn-system envoy-gateway-system cert-manager metallb-system; do k delete ns "$ns" --ignore-not-found --timeout=600s; done
 # Platform policies, roles, bindings: exact names from supplied manifest files.
@@ -253,7 +285,23 @@ for n in ('admin-api-crb','platform-client-management-delete','platform-client-m
  items.add(('clusterrolebinding',n))
 for k,n in sorted(items,key=lambda i:({'validatingadmissionpolicybinding':0,'validatingadmissionpolicy':1,'clusterrolebinding':2,'clusterrole':3}[i[0]],i[1])):print(k,n)
 PY
-k delete storageclass platform-storageclass --ignore-not-found --timeout=120s
+k delete storageclass platform-storageclass longhorn-static \
+    --ignore-not-found --timeout=120s
+
+k delete csidriver driver.longhorn.io \
+    --ignore-not-found --timeout=120s
+
+k delete mutatingwebhookconfiguration \
+    envoy-gateway-topology-injector.envoy-gateway-system \
+    --ignore-not-found --timeout=120s
+
+k delete clusterrolebinding \
+    eg-gateway-helm-certgen:envoy-gateway-system \
+    --ignore-not-found --timeout=120s
+
+k delete clusterrole \
+    eg-gateway-helm-certgen:envoy-gateway-system \
+    --ignore-not-found --timeout=120s
 k delete volumesnapshotclass longhorn-velero --ignore-not-found --timeout=120s
 # Only platform-exclusive CRD groups in this dedicated cluster; leave RKE2 metrics/snapshot/Gateway API intact.
 crds=$(k get crd -o json | python3 -c 'import json,sys
@@ -261,6 +309,41 @@ for d in json.load(sys.stdin)["items"]:
  if d["spec"]["group"] in {"longhorn.io","velero.io","metallb.io","gateway.envoyproxy.io","cert-manager.io","acme.cert-manager.io"} or d["metadata"]["name"] in {"verticalpodautoscalers.autoscaling.k8s.io","verticalpodautoscalercheckpoints.autoscaling.k8s.io"}:print(d["metadata"]["name"])')
 for crd in $crds; do k delete crd "$crd" --ignore-not-found --timeout=300s; done
 k -n kube-system delete cm platform-installation --ignore-not-found
+echo "===== Verifying platform removal ====="
+
+verify_absent(){
+    local remaining
+    remaining=$(k get "$@" --ignore-not-found -o name) \
+        || die "Cannot verify resources: $*"
+
+    [[ -z "$remaining" ]] \
+        || die "Resources still present: $remaining"
+}
+
+verify_absent namespace \
+    admin-api seaweedfs velero longhorn-system \
+    envoy-gateway-system cert-manager metallb-system
+
+verify_absent storageclass \
+    platform-storageclass longhorn-static
+
+verify_absent csidriver driver.longhorn.io
+
+verify_absent gatewayclass platform-envoy
+
+verify_absent volumesnapshotclass longhorn-velero
+
+verify_absent mutatingwebhookconfiguration \
+    envoy-gateway-topology-injector.envoy-gateway-system \
+    vpa-webhook-config
+
+verify_absent clusterrole \
+    eg-gateway-helm-certgen:envoy-gateway-system
+
+verify_absent clusterrolebinding \
+    eg-gateway-helm-certgen:envoy-gateway-system
+
+echo "Platform removal verified."
 clear_local_state
 echo 'Platform removed. RKE2 retained. No force-deletion of finalizers; host packages and PostgreSQL backups preserved.'
 echo 'Default Longhorn host data is retained in platform-only mode. For a guaranteed empty disk/etcd use --full instead.'
